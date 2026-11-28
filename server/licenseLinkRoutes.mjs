@@ -11,6 +11,7 @@
  *   POST /api/admin/license-link/seat         `{ plugin, action: 'activate' | 'deactivate' }` → uses or frees this site's seat
  *   POST /api/admin/license-link/rollback     `{ plugin }` → puts a licensed plugin back to the version its last update replaced
  *   POST /api/admin/license-link/auto-activated `{ plugins }` → the Plugins screen switched on plugins a sync installed by itself
+ *   POST /api/admin/license-link/buyer        `{ action, ...fields }` → My Purchases as the buyer on react-wp.com (`BUYER_ACTIONS`)
  *
  * Every route needs the **platform owner** (`administrator` / `super_admin`, `authorizePlatformOwner`): the
  * connection decides which licences this installation runs, and its row is a platform-owner row. Requests
@@ -28,11 +29,23 @@ import { settingsIo } from './gitDeploy/connection.mjs';
 const PREFIX = '/api/admin/license-link';
 const PATHS = new Set([
   PREFIX, `${PREFIX}/connect`, `${PREFIX}/sync`, `${PREFIX}/settings`, `${PREFIX}/install`, `${PREFIX}/update`, `${PREFIX}/disconnect`,
-  `${PREFIX}/claim`, `${PREFIX}/seats`, `${PREFIX}/seat`, `${PREFIX}/rollback`, `${PREFIX}/auto-activated`,
+  `${PREFIX}/claim`, `${PREFIX}/seats`, `${PREFIX}/seat`, `${PREFIX}/rollback`, `${PREFIX}/auto-activated`, `${PREFIX}/buyer`,
 ]);
 
 /** The paths this module answers - the single list both engines route by. */
 export const ownsLicenseLinkPath = (pathname) => PATHS.has(pathname);
+
+/** What `POST /buyer` may ask react-wp.com, and the only fields each action sends on. */
+export const BUYER_ACTIONS = Object.freeze({
+  purchases: [],
+  'ticket-open': ['kind', 'plugin_id', 'purchase_id', 'subject', 'message', 'amount'],
+  'ticket-thread': ['ticket_id'],
+  'ticket-reply': ['ticket_id', 'message'],
+  'ticket-escalate': ['ticket_id', 'statement'],
+  'refund-request': ['transaction_id', 'reason', 'amount'],
+  'refund-cancel': ['request_id'],
+  'refund-escalate': ['request_id', 'note'],
+});
 
 const bearerToken = (headers = {}) => String(headers.authorization || headers.Authorization || '').replace(/^Bearer\s+/i, '').trim();
 const ok = (status, body) => ({ status, body: { success: true, ok: true, ...body } });
@@ -128,6 +141,16 @@ export async function handleLicenseLinkRequest(options) {
       // The owner pressed Roll back. Never reached from a sync or a timer.
       const result = await rollbackLicensedPlugin({ plugin: body?.plugin, io });
       return ok(200, { result, link: publicLicenseLink(await io.read(LICENSE_LINK_CONFIG_KEY), { env }) });
+    }
+    if (pathname === `${PREFIX}/buyer`) {
+      // My Purchases as the buyer: list purchases, refunds and conversations, write to a seller, ask for a refund. Only the listed
+      // actions and only their own fields are passed on; react-wp.com checks that each purchase, thread and request is this account's.
+      const action = String(body?.action || '');
+      const fields = BUYER_ACTIONS[action];
+      if (!fields) return refuse(400, 'Unknown action.');
+      const payload = Object.fromEntries(fields.filter((field) => body?.[field] !== undefined).map((field) => [field, body[field]]));
+      const answer = await accountRequest({ io, path: `buyer/${action}`, method: 'POST', body: payload, env, fetchImpl });
+      return ok(200, answer.body || {});
     }
     if (pathname === `${PREFIX}/auto-activated`) {
       // The Plugins screen switched on (or found active) plugins a sync installed by itself: they are no longer waiting.

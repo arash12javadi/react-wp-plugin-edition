@@ -36,6 +36,13 @@ import { centralFetch } from './centralFetch.mjs';
 import { PLUGIN_LICENSES_OPTION, isCommercialPlugin, pluginLicenseState, readPluginLicenses } from './pluginLicense.mjs';
 
 export const LICENSE_LINK_CONFIG_KEY = 'license_link_config';
+/**
+ * What this core stores from a sync answer. Raise it whenever `syncLicenses` starts keeping a new field: the stored ETag describes
+ * the platform's answer, not what an older core saved from it, so after an update the 304 would otherwise keep the new field empty
+ * for good (20261128: walesdeals updated its core after react-wp.com began marking `authored` listings, and kept showing its own
+ * plugin as a purchase). 2 = authored_plugins + developer_licenses.
+ */
+export const SYNC_FORMAT = 2;
 export const LICENSE_LINK_URL_ENV = 'RWP_LICENSE_LINK_URL';
 export const DEFAULT_LICENSE_LINK_URL = 'https://react-wp.com/api/v1/licenses';
 
@@ -65,6 +72,8 @@ export function licenseLinkFrom(value) {
     token_fingerprint: str(row.token_fingerprint),
     domain: str(row.domain),
     etag: str(row.etag),
+    // Which `SYNC_FORMAT` stored this row's lists; an older one never sends its ETag (see `SYNC_FORMAT`).
+    sync_format: Number.isInteger(row.sync_format) ? row.sync_format : 0,
     connected_at: str(row.connected_at),
     last_sync_at: str(row.last_sync_at),
     last_attempt_at: str(row.last_attempt_at),
@@ -557,7 +566,8 @@ export async function syncLicenses({ io, licenseIo, credentials = null, env = gl
         Accept: 'application/json',
         Authorization: `Bearer ${token}`,
         'X-RWP-Site': row.domain,
-        ...(row.etag ? { 'If-None-Match': row.etag } : {}),
+        // A row stored by an older core lacks fields this core keeps (authored listings, developer purchases): ask for the full answer.
+        ...(row.etag && row.sync_format === SYNC_FORMAT ? { 'If-None-Match': row.etag } : {}),
       },
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     }, { fetchImpl });
@@ -621,6 +631,7 @@ export async function syncLicenses({ io, licenseIo, credentials = null, env = gl
     {
       last_sync_at: now.toISOString(),
       etag: install.complete ? str(response.headers.get('etag')) : '',
+      sync_format: SYNC_FORMAT,
       // What this sync installed is switched on by the Plugins screen once Vercel has deployed it (an install arrives switched off).
       auto_activate: nextAutoActivations({ row, installed: install.installed.map((item) => item.plugin), lost, now }),
       // Kept as it was when an older platform sends no list.
@@ -639,7 +650,9 @@ export async function syncLicenses({ io, licenseIo, credentials = null, env = gl
 /** The only platform paths `platformRequest` may call: the developer listing routes, nothing that delivers keys or packages. */
 const DEVELOPER_PATH = /^developer\/[a-z-]{1,40}$/;
 /** The buyer paths the Plugins screen itself calls (`accountRequest`): claim a developer key, see and change this site's seats. */
-const BUYER_PATH = /^buyer\/(claim|seats|seat)$/;
+// Since 20261128 also My Purchases as the buyer (server/licenseLinkRoutes.mjs `BUYER_ACTIONS`): purchases with their refunds and
+// conversations, messages to the seller, refund requests.
+const BUYER_PATH = /^buyer\/(claim|seats|seat|purchases|ticket-open|ticket-thread|ticket-reply|ticket-escalate|refund-request|refund-cancel|refund-escalate)$/;
 
 /**
  * One request from the Plugins screen to react-wp.com as the connected account's buyer (claim a developer key, use or free a seat

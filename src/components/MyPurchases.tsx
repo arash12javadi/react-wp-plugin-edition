@@ -5,6 +5,8 @@ import {
   type Purchase, type PurchaseOverview,
 } from '../lib/purchasedPlugins';
 import type { SiteSeat } from '../lib/licenseLinkApi';
+import { loadBuyerOverview, type BuyerOverview } from '../lib/buyerApi';
+import PurchaseHelp from './PurchaseHelp';
 import styles from './MyPurchases.module.css';
 
 /**
@@ -160,11 +162,15 @@ export default function MyPurchases() {
   const [claimKey, setClaimKey] = useState('');
   const [claimNote, setClaimNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [syncNote, setSyncNote] = useState<{ ok: boolean; text: string } | null>(null);
+  /** The account's orders, refunds and conversations on react-wp.com, for Message the seller / Ask for a refund (null: not read). */
+  const [buyer, setBuyer] = useState<BuyerOverview | null>(null);
 
   const refreshOverview = useCallback(async () => {
     const next = await loadPurchases().catch(() => ({ connected: false, purchases: [], own: [] }));
     setOverview(next);
     setSeats(next.connected ? await loadSeats().catch(() => []) : []);
+    // A platform that does not answer these routes yet (older react-wp.com) simply shows no buttons.
+    setBuyer(next.connected ? await loadBuyerOverview().catch(() => null) : null);
   }, []);
 
   /** Runs one button's action for one purchase and shows its sentence under the card. */
@@ -394,6 +400,7 @@ export default function MyPurchases() {
               {notes[purchase.id]?.text && (
                 <p className={notes[purchase.id].ok ? styles.notice : styles.error} role="status">{notes[purchase.id].text}</p>
               )}
+              {buyer && <PurchaseHelp pluginId={purchase.id} name={purchase.name} overview={buyer} onChanged={refreshOverview} />}
             </li>
             );
           })}
