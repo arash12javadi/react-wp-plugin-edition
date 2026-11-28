@@ -10,24 +10,25 @@
  *   GET  /api/admin/license-link/seats        which of the account's licences use this site
  *   POST /api/admin/license-link/seat         `{ plugin, action: 'activate' | 'deactivate' }` → uses or frees this site's seat
  *   POST /api/admin/license-link/rollback     `{ plugin }` → puts a licensed plugin back to the version its last update replaced
+ *   POST /api/admin/license-link/auto-activated `{ plugins }` → the Plugins screen switched on plugins a sync installed by itself
  *
  * Every route needs the **platform owner** (`administrator` / `super_admin`, `authorizePlatformOwner`): the
  * connection decides which licences this installation runs, and its row is a platform-owner row. Requests
  * carry a bearer token, not a cookie, so a cross-site form cannot ride on a session (CSRF). The settings row
  * and the licence option are read and written with the caller's own session, so the database's policies
  * decide as well. Disconnecting here does not revoke the token on react-wp.com; the customer does that under
- * My licenses (the response says so).
+ * My purchases (the response says so).
  */
 import {
   LICENSE_LINK_CONFIG_KEY, LicenseLinkError, accountRequest, connectSite, licenseLinkFrom, licenseOptionIo, installLicensedPlugin, publicLicenseLink, rollbackLicensedPlugin,
-  setAutoInstall, syncLicenses, updateLicensedPlugin,
+  setAutoInstall, syncLicenses, updateLicensedPlugin, clearAutoActivate,
 } from './licenseLink.mjs';
 import { settingsIo } from './gitDeploy/connection.mjs';
 
 const PREFIX = '/api/admin/license-link';
 const PATHS = new Set([
   PREFIX, `${PREFIX}/connect`, `${PREFIX}/sync`, `${PREFIX}/settings`, `${PREFIX}/install`, `${PREFIX}/update`, `${PREFIX}/disconnect`,
-  `${PREFIX}/claim`, `${PREFIX}/seats`, `${PREFIX}/seat`, `${PREFIX}/rollback`,
+  `${PREFIX}/claim`, `${PREFIX}/seats`, `${PREFIX}/seat`, `${PREFIX}/rollback`, `${PREFIX}/auto-activated`,
 ]);
 
 /** The paths this module answers - the single list both engines route by. */
@@ -128,6 +129,12 @@ export async function handleLicenseLinkRequest(options) {
       const result = await rollbackLicensedPlugin({ plugin: body?.plugin, io });
       return ok(200, { result, link: publicLicenseLink(await io.read(LICENSE_LINK_CONFIG_KEY), { env }) });
     }
+    if (pathname === `${PREFIX}/auto-activated`) {
+      // The Plugins screen switched on (or found active) plugins a sync installed by itself: they are no longer waiting.
+      if (!Array.isArray(body?.plugins) || body.plugins.length > 50) return refuse(400, 'Send { "plugins": ["plugin-id"] }.');
+      const waiting = await clearAutoActivate({ io, plugins: body.plugins });
+      return ok(200, { waiting });
+    }
     if (pathname === `${PREFIX}/settings`) {
       if (typeof body?.autoInstall !== 'boolean') return refuse(400, 'Send { "autoInstall": true } or { "autoInstall": false }.');
       await setAutoInstall({ io, enabled: body.autoInstall });
@@ -139,7 +146,7 @@ export async function handleLicenseLinkRequest(options) {
       return ok(200, {
         link: publicLicenseLink(null, { env }),
         message: before.token_sealed
-          ? 'This site forgot its connection. To also stop react-wp.com from honouring that token, disconnect the site under My licenses on react-wp.com.'
+          ? 'This site forgot its connection. To also stop react-wp.com from honouring that token, disconnect the site under My purchases on react-wp.com.'
           : 'This site was not connected.',
       });
     }

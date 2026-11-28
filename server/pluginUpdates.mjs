@@ -168,7 +168,7 @@ export function planPluginUpdates({ installed, releases, licensedIds = [] }) {
           state = 'up-to-date';
         } else {
           state = 'unavailable';
-          reason = `"${id}" is a paid plugin and version ${latest.version} is out. Connect this site to your react-wp.com account (Plugins → Connect to react-wp.com) to update it here, or download the new version from My licenses on react-wp.com and upload it under Plugins → Upload.`;
+          reason = `"${id}" is a paid plugin and version ${latest.version} is out. Connect this site to your react-wp.com account (Plugins → Connect to react-wp.com) to update it here, or download the new version from My purchases on react-wp.com and upload it under Plugins → Upload.`;
         }
       } else if (isCommercialPlugin(id)) {
         state = 'unavailable';

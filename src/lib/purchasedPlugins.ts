@@ -52,6 +52,11 @@ export interface PurchaseOverview {
   /** This site is connected to a react-wp.com account (Plugins → Connect to react-wp.com). */
   connected: boolean;
   purchases: Purchase[];
+  /**
+   * The account's own marketplace listings (it is their developer, react-wp.com marks them `authored`): updatable here, but not
+   * purchases, so My Purchases does not list them.
+   */
+  own: Purchase[];
 }
 
 export const soldPluginName = (id: string): string => NAMES[id] || id;
@@ -89,20 +94,23 @@ export async function loadPurchases(): Promise<PurchaseOverview> {
     sellerDomain: entry.sellerDomain, keyHint: entry.keyHint, expiresOn: entry.expiresOn, ...base(entry.plugin),
   }));
   const known = new Set([...core, ...developer].map((purchase) => purchase.id));
-  const listed: Purchase[] = Object.keys(latest)
+  const authored = new Set(link?.authoredPlugins || []);
+  const others: Purchase[] = Object.keys(latest)
     .filter((id) => !known.has(id) && !isCommercialPlugin(id))
     .map((id) => ({
       id, name: rwp.getPlugins().find((plugin) => plugin.id === id)?.name || id, kind: 'listed', licensed: true,
       sellerDomain: '', keyHint: '', expiresOn: '', ...base(id),
     }));
-  return { connected: Boolean(link?.connected), purchases: [...core, ...listed, ...developer] };
+  const listed = others.filter((purchase) => !authored.has(purchase.id));
+  const own = others.filter((purchase) => authored.has(purchase.id));
+  return { connected: Boolean(link?.connected), purchases: [...core, ...listed, ...developer], own };
 }
 
 /** The purchase behind a marketplace listing (its slug may differ from the plugin id), or null when this site did not buy it. */
 export const purchaseFor = (overview: PurchaseOverview | null, slugOrId: string): Purchase | null => {
   if (!overview) return null;
   const id = pluginIdForSlug(slugOrId) || slugOrId;
-  return overview.purchases.find((purchase) => purchase.id === id) || null;
+  return [...overview.purchases, ...overview.own].find((purchase) => purchase.id === id) || null;
 };
 
 const failure = (status: number, answer: LinkAnswer, fallback: string): string | null =>
@@ -139,7 +147,30 @@ export async function claimLicenceKey(key: string): Promise<string> {
   const refused = failure(status, answer, 'That key could not be claimed. Check it and try again.');
   if (refused) throw new Error(refused);
   const title = answer.claim?.title || answer.claim?.plugin || 'The plugin';
-  return answer.claim?.already ? `${title} was already on your account.` : `${title} is now on your react-wp.com account and can be installed here.`;
+  if (answer.claim?.already) return `${title} was already on your account.`;
+  return `${title} is now on your react-wp.com account and can be installed here.${answer.claim?.refund_declined ? ' The developer declined a refund for it on their shop: you can ask the marketplace owner to rule under Messages on react-wp.com.' : ''}`;
+}
+
+/** How long a sync on opening My Purchases is skipped after the last one (the platform allows 6 a token an hour). */
+export const PURCHASE_SYNC_AFTER_MS = 15 * 60 * 1000;
+
+/**
+ * Asks react-wp.com for this account's purchases now (the same as "Sync now" under Plugins → Connect to react-wp.com), so a
+ * plugin bought minutes ago shows without waiting for the daily sync. `ifOlderThanMs`: skip when the last sync is more recent
+ * (opening the screen). Returns a sentence, or '' when nothing was asked.
+ */
+export async function syncPurchases({ ifOlderThanMs = 0 }: { ifOlderThanMs?: number } = {}): Promise<string> {
+  if (ifOlderThanMs > 0) {
+    const { answer } = await callLink('', 'GET');
+    const link = answer.link;
+    if (!link?.connected) return '';
+    const last = Date.parse(link.lastSyncAt || '');
+    if (Number.isFinite(last) && Date.now() - last < ifOlderThanMs) return '';
+  }
+  const { status, answer } = await callLink('/sync', 'POST');
+  const refused = failure(status, answer, 'react-wp.com could not be asked for your purchases. Try again in a few minutes.');
+  if (refused) throw new Error(refused);
+  return answer.sync?.message || 'Your purchases are up to date.';
 }
 
 /** Which of the account's react-wp.com licences use this site. */

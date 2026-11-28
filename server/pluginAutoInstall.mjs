@@ -135,13 +135,16 @@ async function fetchVerifiedPackage({ id, wantedVersion, mode, baseUrl, token, d
  *                                   `githubTargetFrom`, `assertPackageMatches`, `publicKey`
  * @returns {Promise<{ complete: boolean, installed: Array<{ plugin: string, version: string, sha: string }>, message: string }>}
  */
-export async function autoInstallAssigned({ installs, token, domain, baseUrl, io, credentials, now = new Date(), fetchImpl = fetch, deps = {} }) {
+export async function autoInstallAssigned({ installs, token, domain, baseUrl, io, credentials, now = new Date(), fetchImpl = fetch, deps = {}, licensedIds = [] }) {
   const d = {
     installedPluginVersions, installPluginFromGit, downloadZip, githubTargetFrom, assertPackageMatches, ...deps,
   };
+  // The four sold plugins, and (since 20261128) another seller's plugin bought on the marketplace that the same sync lists as licensed to
+  // this site (`licensedIds`: its `latest`, without the account's own listings). Every package is still signed for this host.
+  const allowed = new Set(Array.isArray(licensedIds) ? licensedIds.map(str) : []);
   const wanted = (Array.isArray(installs) ? installs : [])
     .map((item) => ({ plugin: str(item?.plugin), version: str(item?.version) }))
-    .filter((item) => SAFE_PLUGIN_ID.test(item.plugin) && Object.hasOwn(COMMERCIAL_PLUGIN_ADDONS, item.plugin) && item.version);
+    .filter((item) => SAFE_PLUGIN_ID.test(item.plugin) && (Object.hasOwn(COMMERCIAL_PLUGIN_ADDONS, item.plugin) || allowed.has(item.plugin)) && item.version);
   if (!wanted.length) return { complete: true, installed: [], message: '' };
 
   // Without a package key this release cannot verify anything, which is the safe direction: install nothing.
@@ -196,7 +199,7 @@ export async function autoInstallAssigned({ installs, token, domain, baseUrl, io
 
   const parts = [];
   if (installed.length) {
-    parts.push(`Installed ${installed.map((row) => `${row.name} ${row.version}${row.sha ? ` (commit ${row.sha})` : ''}`).join(', ')}. Vercel is deploying ${installed.length === 1 ? 'it' : 'them'}; activate ${installed.length === 1 ? 'it' : 'them'} under Plugins when the deployment finishes.`);
+    parts.push(`Installed ${installed.map((row) => `${row.name} ${row.version}${row.sha ? ` (commit ${row.sha})` : ''}`).join(', ')}. Vercel is deploying ${installed.length === 1 ? 'it' : 'them'}; ${installed.length === 1 ? 'it switches' : 'they switch'} on by ${installed.length === 1 ? 'itself' : 'themselves'} the first time Plugins is opened after the deployment finishes.`);
   }
   if (failures.length) parts.push(`Not installed: ${failures.join(' ')}`);
   if (later.length) parts.push(`Still to install on the next sync: ${later.join(', ')}.`);

@@ -4,7 +4,7 @@
  *
  * How it works
  * ------------
- *   1. The customer opens My licenses on react-wp.com, chooses "Connect a site" and gets a one-time code
+ *   1. The customer opens /plugins/connect on react-wp.com (linked from Plugins → Connect to react-wp.com) and gets a one-time code
  *      (`XXXXX-XXXXX`, 10 minutes).
  *   2. The site owner enters it on Plugins. `connectSite` sends the code and this site's host name to
  *      `POST <base>/connect` and receives a read-only **site token**.
@@ -73,11 +73,49 @@ export function licenseLinkFrom(value) {
     // site that connected before this option existed has not agreed to anything.
     auto_install: row.auto_install === true,
     latest_versions: latestVersionsFrom(row.latest_versions),
+    // Ids in `latest_versions` that are the account's own listings (it is their developer), not purchases.
+    authored_plugins: authoredPluginsFrom(row.authored_plugins),
     // Plugins bought from developers' own shops (RWPD1), as react-wp.com last delivered them: installed and updated from that shop.
     developer_licenses: developerLicensesFrom(row.developer_licenses),
     // What "Roll back" may restore: per plugin, the version an update replaced and the commit it made (server/pluginRollback.mjs).
     rollback_points: rollbackPointsFrom(row.rollback_points),
+    // Plugins a sync installed by itself that are still to be switched on: `[{ plugin, at }]`. The Plugins screen activates them once
+    // the deployment that carries them is live, and clears them (`clearAutoActivate`).
+    auto_activate: autoActivateFrom(row.auto_activate),
   };
+}
+
+/** How long an automatic install waits to be switched on. A deployment that never finished is not activated weeks later. */
+export const AUTO_ACTIVATE_DAYS = 14;
+
+/** The waiting activations of a settings row, cleaned: a safe id and a date, each plugin once, at most 50. */
+export function autoActivateFrom(value) {
+  const out = new Map();
+  for (const item of Array.isArray(value) ? value : []) {
+    const plugin = str(item?.plugin);
+    const at = str(item?.at);
+    if (!SAFE_PLUGIN_ID.test(plugin) || Number.isNaN(Date.parse(at))) continue;
+    out.set(plugin, { plugin, at });
+    if (out.size >= 50) break;
+  }
+  return [...out.values()];
+}
+
+/** The ids still to be switched on at `now`: younger than `AUTO_ACTIVATE_DAYS`. */
+export function pendingAutoActivations(row, now = new Date()) {
+  const oldest = now.getTime() - AUTO_ACTIVATE_DAYS * DAY_MS;
+  return autoActivateFrom(row?.auto_activate).filter((entry) => Date.parse(entry.at) >= oldest).map((entry) => entry.plugin);
+}
+
+/**
+ * The list a sync leaves behind: what was waiting (minus plugins whose licence ended and entries past their time) plus what this sync
+ * installed. Pure, so the rules are tested.
+ */
+export function nextAutoActivations({ row, installed = [], lost = [], now = new Date() }) {
+  const waiting = new Set(pendingAutoActivations(row, now));
+  const kept = autoActivateFrom(row?.auto_activate).filter((entry) => waiting.has(entry.plugin) && !lost.includes(entry.plugin));
+  const added = installed.filter((id) => SAFE_PLUGIN_ID.test(str(id)) && !lost.includes(id)).map((plugin) => ({ plugin, at: now.toISOString() }));
+  return autoActivateFrom([...kept.filter((entry) => !added.some((item) => item.plugin === entry.plugin)), ...added]);
 }
 
 const SHOP_HOST = /^[a-z0-9.-]+(?::\d{1,5})?$/;
@@ -157,7 +195,50 @@ export function latestVersionsFrom(value) {
   return Object.fromEntries(entries.filter(([plugin, version]) => SAFE_PLUGIN_ID.test(plugin) && VERSION.test(version)));
 }
 
+/** Plugin ids the platform marked `authored` (the account's own listings), from a stored list or a sync answer's `latest`. */
+export function authoredPluginsFrom(value) {
+  const ids = (Array.isArray(value) ? value : [])
+    .map((item) => (typeof item === 'string' ? str(item) : item?.authored === true ? str(item.plugin) : ''))
+    .filter((plugin) => SAFE_PLUGIN_ID.test(plugin));
+  return [...new Set(ids)].sort();
+}
+
 export const isLicenseLinked = (row) => Boolean(row?.token_sealed && row?.domain);
+
+/**
+ * Plugins this site was licensed for at the last sync and no longer is: ids that were in `latest_versions` or
+ * `developer_licenses` and are in neither list of `answer` now. The account's own listings and the four sold plugins are never in it.
+ * A list the answer does not carry (an older platform) is taken as unchanged, so nothing is lost by omission.
+ */
+export function lostLicensedPlugins(row, answer) {
+  const held = licenseLinkFrom(row);
+  const authored = new Set([...held.authored_plugins, ...authoredPluginsFrom(answer?.latest)]);
+  const before = new Set([...Object.keys(held.latest_versions), ...held.developer_licenses.map((entry) => entry.plugin)]);
+  const after = new Set([
+    ...(Array.isArray(answer?.latest) ? Object.keys(latestVersionsFrom(answer.latest)) : Object.keys(held.latest_versions)),
+    ...(Array.isArray(answer?.developer_licenses) ? developerLicensesFrom(answer.developer_licenses) : held.developer_licenses).map((entry) => entry.plugin),
+  ]);
+  return [...before].filter((id) => !after.has(id) && !authored.has(id) && !isCommercialPlugin(id)).sort();
+}
+
+/**
+ * Removes `ids` from `rwp_active_plugins` (the list the site and its server load). Only ids that are active are touched; a missing
+ * option is left alone (it means "the defaults", which never include another seller's plugin). Never throws: returns what changed.
+ */
+export async function switchOffPlugins(ids, { credentials, fetchImpl = fetch }) {
+  try {
+    const { optionStoreFrom } = await import('./pluginAutoInstall.mjs');
+    const store = optionStoreFrom({ ...credentials, fetchImpl });
+    const current = await store.getOption('rwp_active_plugins');
+    if (!Array.isArray(current)) return { off: [], message: '' };
+    const off = ids.filter((id) => current.includes(id));
+    if (!off.length) return { off: [], message: '' };
+    await store.setOption('rwp_active_plugins', current.filter((id) => !off.includes(id)));
+    return { off, message: `Switched off ${off.join(', ')}: ${off.length === 1 ? 'its licence is' : 'their licences are'} no longer valid for this site (refunded, revoked or ended).` };
+  } catch (error) {
+    return { off: [], message: `${ids.join(', ')} should be switched off (the licence ended), but the plugin list could not be saved: ${error instanceof Error ? error.message : 'unknown error'}.` };
+  }
+}
 
 /**
  * Where the platform's licence API lives: `RWP_LICENSE_LINK_URL` or react-wp.com. https only (a token must
@@ -196,10 +277,13 @@ export function publicLicenseLink(value, { env = globalThis.process?.env || {}, 
       ...Object.fromEntries(row.developer_licenses.filter((entry) => entry.version).map((entry) => [entry.plugin, entry.version])),
       ...row.latest_versions,
     },
+    authoredPlugins: row.authored_plugins,
     developerLicenses: row.developer_licenses.map((entry) => ({
       plugin: entry.plugin, name: entry.name, sellerDomain: entry.seller_domain, version: entry.version, expiresOn: entry.expires_on, keyHint: keyHint(entry.key),
     })),
     rollbackPoints: Object.fromEntries(Object.entries(row.rollback_points).map(([id, point]) => [id, { version: point.version, at: point.at }])),
+    // Installed by a sync, to be switched on by the Plugins screen once the deployment carries them.
+    autoActivate: pendingAutoActivations(row, now),
   };
 }
 
@@ -398,6 +482,19 @@ export async function setAutoInstall({ io, enabled }) {
   return enabled === true;
 }
 
+/**
+ * Takes `plugins` off the list of automatic installs still to be switched on: the Plugins screen activated them (or found them already
+ * active). Never adds anything. Returns the ids still waiting.
+ */
+export async function clearAutoActivate({ io, plugins, now = new Date() }) {
+  const done = new Set((Array.isArray(plugins) ? plugins : []).map(str).filter((id) => SAFE_PLUGIN_ID.test(id)));
+  const row = licenseLinkFrom(await io.read(LICENSE_LINK_CONFIG_KEY));
+  if (!isLicenseLinked(row)) return [];
+  const rest = row.auto_activate.filter((entry) => !done.has(entry.plugin));
+  if (rest.length !== row.auto_activate.length) await io.write(LICENSE_LINK_CONFIG_KEY, { ...row, auto_activate: rest });
+  return pendingAutoActivations({ auto_activate: rest }, now);
+}
+
 const SAFE_PLUGIN_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /**
@@ -504,28 +601,36 @@ export async function syncLicenses({ io, licenseIo, credentials = null, env = gl
   if (row.auto_install && credentials && Array.isArray(answer.installs) && answer.installs.length) {
     try {
       const { autoInstallAssigned } = await import('./pluginAutoInstall.mjs');
+      const authored = new Set(authoredPluginsFrom(answer.latest));
       install = await autoInstallAssigned({
         installs: answer.installs, token, domain: row.domain, baseUrl: licenseLinkBase(env), io, credentials, now, fetchImpl,
+        licensedIds: Object.keys(latestVersionsFrom(answer.latest)).filter((id) => !authored.has(id)),
       });
     } catch (error) {
       install = { complete: false, installed: [], message: `Assigned plugins were not installed: ${error instanceof Error ? error.message : 'unexpected error'}.` };
     }
   }
-  const fullMessage = [message, install.message].filter(Boolean).join(' ');
+  // A plugin of another seller (bought on the marketplace or a developer's shop) whose licence is no longer delivered to this site
+  // (refunded, revoked, expired past the grace, or moved to another site) is switched off. The four sold plugins check their own key.
+  const lost = lostLicensedPlugins(row, answer);
+  const switchedOff = lost.length && credentials ? await switchOffPlugins(lost, { credentials, fetchImpl }) : { off: [], message: '' };
+  const fullMessage = [message, install.message, switchedOff.message].filter(Boolean).join(' ');
   // The ETag is kept only after the keys it describes were stored and every assigned plugin was handled, so a
   // failed write or install is fetched (and tried) again instead of being answered "unchanged".
   await record(
     {
       last_sync_at: now.toISOString(),
       etag: install.complete ? str(response.headers.get('etag')) : '',
+      // What this sync installed is switched on by the Plugins screen once Vercel has deployed it (an install arrives switched off).
+      auto_activate: nextAutoActivations({ row, installed: install.installed.map((item) => item.plugin), lost, now }),
       // Kept as it was when an older platform sends no list.
-      ...(Array.isArray(answer.latest) ? { latest_versions: latestVersionsFrom(answer.latest) } : {}),
+      ...(Array.isArray(answer.latest) ? { latest_versions: latestVersionsFrom(answer.latest), authored_plugins: authoredPluginsFrom(answer.latest) } : {}),
       ...(Array.isArray(answer.developer_licenses) ? { developer_licenses: developerLicensesFrom(answer.developer_licenses) } : {}),
     },
     fullMessage,
     install.complete,
   );
-  return { changed: updated.length > 0, updated, installed: install.installed.map((row) => row.plugin), message: fullMessage };
+  return { changed: updated.length > 0, updated, installed: install.installed.map((row) => row.plugin), switchedOff: switchedOff.off, message: fullMessage };
 }
 
 // ---------------------------------------------------------------------------------------------------

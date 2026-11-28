@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { client, getSystemSetting, setSystemSetting } from '../lib/db';
 import {
-  claimLicenceKey, installPurchased, loadPurchases, loadSeats, rollbackPurchased, setSeat, updatePurchased, type Purchase, type PurchaseOverview,
+  claimLicenceKey, installPurchased, loadPurchases, loadSeats, PURCHASE_SYNC_AFTER_MS, rollbackPurchased, setSeat, syncPurchases, updatePurchased,
+  type Purchase, type PurchaseOverview,
 } from '../lib/purchasedPlugins';
 import type { SiteSeat } from '../lib/licenseLinkApi';
 import styles from './MyPurchases.module.css';
@@ -158,9 +159,10 @@ export default function MyPurchases() {
   const [seats, setSeats] = useState<SiteSeat[]>([]);
   const [claimKey, setClaimKey] = useState('');
   const [claimNote, setClaimNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [syncNote, setSyncNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const refreshOverview = useCallback(async () => {
-    const next = await loadPurchases().catch(() => ({ connected: false, purchases: [] }));
+    const next = await loadPurchases().catch(() => ({ connected: false, purchases: [], own: [] }));
     setOverview(next);
     setSeats(next.connected ? await loadSeats().catch(() => []) : []);
   }, []);
@@ -217,6 +219,29 @@ export default function MyPurchases() {
   }, [refreshOne]);
 
   useEffect(() => { void refreshOverview(); void load(); }, [refreshOverview, load]);
+
+  // Opening the screen asks react-wp.com for new purchases when the last sync is older than 15 minutes, so a plugin bought a moment ago
+  // shows without waiting for the daily sync. Quiet: a failure here only leaves the list as it was.
+  useEffect(() => {
+    let live = true;
+    void syncPurchases({ ifOlderThanMs: PURCHASE_SYNC_AFTER_MS })
+      .then((text) => { if (live && text) void refreshOverview(); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [refreshOverview]);
+
+  const checkNow = async () => {
+    setWorking('sync');
+    setSyncNote(null);
+    try {
+      setSyncNote({ ok: true, text: await syncPurchases() });
+      await refreshOverview();
+    } catch (failure) {
+      setSyncNote({ ok: false, text: failure instanceof Error ? failure.message : 'react-wp.com could not be asked for your purchases.' });
+    } finally {
+      setWorking('');
+    }
+  };
 
   const installOne = async (purchase: Purchase) => {
     setWorking(purchase.id);
@@ -298,8 +323,17 @@ export default function MyPurchases() {
     <div className={styles.panel}>
       <h1 className={styles.heading}>My Purchases</h1>
       <p className={styles.intro}>
-        Plugins you bought on <a href={MARKETPLACE_ORIGIN} target="_blank" rel="noreferrer">react-wp.com</a>.
+        Plugins you bought on <a href={MARKETPLACE_ORIGIN} target="_blank" rel="noreferrer">react-wp.com</a>, and from developers&apos; shops
+        when the purchase is on your react-wp.com account.
       </p>
+      {overview?.connected && (
+        <p>
+          <button type="button" className={styles.secondary} disabled={working !== ''} onClick={() => void checkNow()}>
+            {working === 'sync' ? 'Checking…' : 'Check for new purchases'}
+          </button>
+          {syncNote && <span className={syncNote.ok ? styles.muted : styles.error} role="status"> {syncNote.text}</span>}
+        </p>
+      )}
 
       {overview === null ? (
         <p className={styles.muted} role="status">Looking for your purchases…</p>

@@ -9,7 +9,7 @@ const readable = (value: string): string => {
 };
 
 /**
- * Plugins → "Connect to react-wp.com". The platform owner pastes the one-time code from My licenses on
+ * Plugins → "Connect to react-wp.com". The platform owner pastes the one-time code from My purchases on
  * react-wp.com; from then on this site fetches its own keys (once a day at a time derived from the site, and
  * on "Sync now"). Shown to the platform owner only: for anyone else the server answers 403 and nothing renders.
  * Calls `onChanged` after keys were stored, so the table above re-reads its License column.

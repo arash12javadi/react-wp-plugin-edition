@@ -12,10 +12,14 @@ export interface LinkState {
   autoInstall: boolean;
   /** The newest version of each sold plugin this site is licensed for, as react-wp.com last said. */
   latestVersions: Record<string, string>;
+  /** Plugin ids of the account's own listings (it is their developer), not purchases. */
+  authoredPlugins?: string[];
   /** Plugins bought from developers' own shops (RWPD1): installed and updated from that shop. The key is only hinted at. */
   developerLicenses?: Array<{ plugin: string; name: string; sellerDomain: string; version: string; expiresOn: string; keyHint: string }>;
   /** Per plugin, the version its last update from this screen replaced (Roll back). */
   rollbackPoints?: Record<string, { version: string; at: string }>;
+  /** Plugins a sync installed by itself, to be switched on once the deployment that carries them is live. */
+  autoActivate?: string[];
 }
 
 /** One of the account's licences of react-wp.com and whether it uses this site (`GET /api/admin/license-link/seats`). */
@@ -47,7 +51,7 @@ export interface LinkAnswer {
   };
   deployment?: { sha: string } | null;
   /** `POST /claim`: what react-wp.com answered. */
-  claim?: { claimed: boolean; already?: boolean; plugin: string; title: string };
+  claim?: { claimed: boolean; already?: boolean; plugin: string; title: string; refund_declined?: boolean };
   /** `GET /seats`. */
   seats?: SiteSeat[];
   /** `POST /seat`. */

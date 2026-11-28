@@ -23,6 +23,7 @@ import PluginUploadModal, { readPendingInstallResult } from './PluginUploadModal
 import PluginUpdatesPanel, { usePluginUpdates } from './PluginUpdatesPanel';
 import PluginUpdateDialog from './PluginUpdateDialog';
 import LicenseLinkPanel from './LicenseLinkPanel';
+import { callLink } from '../lib/licenseLinkApi';
 import PluginUninstallModal from './PluginUninstallModal';
 import PluginDetailsModal from './PluginDetailsModal';
 import { installPluginSchema } from '../lib/pluginSchema';
@@ -179,6 +180,10 @@ export default function PluginsManager() {
    * unless it is one of the four sold plugins, which stay locked until an entry says otherwise.
    */
   const [licenseReports, setLicenseReports] = useState<Record<string, PluginLicenseReport>>({});
+  /** True once `licenseReports` was read for the current rows: automatic activation waits for it (a sold plugin needs its verdict). */
+  const [reportsReady, setReportsReady] = useState(false);
+  /** Automatic activation runs once per load of this screen, never in a loop. */
+  const autoActivationRun = useRef(-1);
   /** The key being typed, per plugin: a draft, so a saved key is not overwritten by a re-read. */
   const [licenseDrafts, setLicenseDrafts] = useState<Record<string, string>>({});
   /** The plugin whose key field is open, or `''` when the table is compact. */
@@ -242,6 +247,7 @@ export default function PluginsManager() {
 
   useEffect(() => {
     let mounted = true;
+    setReportsReady(false);
     const loadPlugins = async () => {
       const supabase = client;
       const registeredPlugins = rwp.getPlugins();
@@ -420,6 +426,7 @@ export default function PluginsManager() {
       if (!mounted) return;
       setLicenseKeys(stored);
       setLicenseReports(reports);
+      setReportsReady(true);
     })();
     return () => { mounted = false; };
   }, [loading, plugins]);
@@ -550,11 +557,11 @@ export default function PluginsManager() {
    * disabled per-row button cannot disagree: a report that never arrived counts as no key, because a host
    * that cannot verify one cannot say the plugin is licensed either.
    */
-  const setActive = async (targets: PluginRow[], nextActive: boolean) => {
+  const setActive = async (targets: PluginRow[], nextActive: boolean): Promise<boolean> => {
     const changing = targets.filter((plugin) => plugin.active !== nextActive);
     if (!changing.length) {
       setFeedback(`${describe(targets)} ${targets.length === 1 ? 'is' : 'are'} already ${nextActive ? 'active' : 'inactive'}.`);
-      return;
+      return true;
     }
     if (nextActive) {
       const locked = changing.filter((plugin) => (
@@ -565,7 +572,7 @@ export default function PluginsManager() {
         setFeedback('');
         setError(`${names} ${locked.length === 1 ? 'is' : 'are'} sold separately and no key in place checks out, so ${locked.length === 1 ? 'it' : 'they'} cannot be activated yet. Paste the key in the License column, or buy one at ${SHOP_URL}.`);
         setLicenseOpenId(locked[0].plugin_id);
-        return;
+        return false;
       }
     }
     const ids = changing.map((plugin) => plugin.plugin_id);
@@ -638,12 +645,40 @@ export default function PluginsManager() {
       setPlugins((current) => current.map((item) => ids.includes(item.plugin_id) ? { ...item, active: nextActive } : item));
       setFeedback([`${describe(changing)} ${nextActive ? 'activated' : 'deactivated'}.`, ...notes].join(' '));
       selection.clear();
+      return true;
     } catch (toggleError: unknown) {
       setError(toggleError instanceof Error ? toggleError.message : describeDbError(toggleError));
+      return false;
     } finally {
       setSavingId('');
     }
   };
+
+  /**
+   * Plugins a licence sync installed by itself (react-wp.com purchases, with the site's consent to automatic installs) arrive switched
+   * off, because the commit is not live until Vercel has deployed it. They are switched on here, by the same `setActive` as the
+   * Activate button (licence check, `schema.sql`, the row and `rwp_active_plugins`), the first time this screen loads a build that
+   * carries them. A plugin not in this build yet stays waiting; one that is already active is simply taken off the list; one a key
+   * locks is left for the owner (its row says why). The server forgets an entry after 14 days.
+   */
+  useEffect(() => {
+    if (loading || !reportsReady || autoActivationRun.current === reloadKey) return;
+    autoActivationRun.current = reloadKey;
+    void (async () => {
+      const { status, answer } = await callLink('', 'GET');
+      const waiting = status === 200 ? answer.link?.autoActivate || [] : [];
+      if (!waiting.length) return;
+      const present = plugins.filter((plugin) => waiting.includes(plugin.plugin_id));
+      const already = present.filter((plugin) => plugin.active).map((plugin) => plugin.plugin_id);
+      const targets = present.filter((plugin) => !plugin.active
+        && !pluginActivationLocked(plugin.plugin_id, licenseReports[plugin.plugin_id]?.licensed));
+      const activated = targets.length && await setActive(targets, true) ? targets.map((plugin) => plugin.plugin_id) : [];
+      const done = [...already, ...activated];
+      if (done.length) await callLink('/auto-activated', 'POST', { plugins: done });
+    })();
+    // setActive and the rows are read as they are when the reports arrive; the ref keeps this to one run per load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, reportsReady, reloadKey]);
 
   const deletePlugins = async (targets: PluginRow[]) => {
     if (!targets.length) return;
@@ -769,7 +804,7 @@ export default function PluginsManager() {
       {uninstalling && (
         <PluginUninstallModal
           plugin={uninstalling}
-          onDeactivate={() => setActive([uninstalling], false)}
+          onDeactivate={async () => { await setActive([uninstalling], false); }}
           onClose={() => setUninstalling(null)}
           onFinished={(summary) => {
             setUninstalling(null);
