@@ -15,7 +15,7 @@ export interface LinkState {
   /** Plugin ids of the account's own listings (it is their developer), not purchases. */
   authoredPlugins?: string[];
   /** Plugins bought from developers' own shops (RWPD1): installed and updated from that shop. The key is only hinted at. */
-  developerLicenses?: Array<{ plugin: string; name: string; sellerDomain: string; version: string; expiresOn: string; keyHint: string }>;
+  developerLicenses?: Array<{ plugin: string; name: string; sellerDomain: string; version: string; expiresOn: string; keyHint: string; backup?: boolean }>;
   /** Per plugin, the version its last update from this screen replaced (Roll back). */
   rollbackPoints?: Record<string, { version: string; at: string }>;
   /** Plugins a sync installed by itself, to be switched on once the deployment that carries them is live. */

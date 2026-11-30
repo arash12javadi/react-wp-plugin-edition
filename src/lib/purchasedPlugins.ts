@@ -42,6 +42,8 @@ export interface Purchase {
   sellerDomain: string;
   /** A developer plugin: the first characters of its key (the whole key is on react-wp.com → My purchases). */
   keyHint: string;
+  /** A developer plugin whose shop stopped answering: installed and updated from react-wp.com's backup copy (the last version). */
+  backup?: boolean;
   /** `YYYY-MM-DD`, or '' when the licence does not end (or is not known here). */
   expiresOn: string;
   /** The version "Roll back" would restore, or ''. */
@@ -91,7 +93,7 @@ export async function loadPurchases(): Promise<PurchaseOverview> {
     }));
   const developer: Purchase[] = (link?.developerLicenses || []).map((entry) => ({
     id: entry.plugin, name: entry.name || entry.plugin, kind: 'developer', licensed: notEnded(entry.expiresOn),
-    sellerDomain: entry.sellerDomain, keyHint: entry.keyHint, expiresOn: entry.expiresOn, ...base(entry.plugin),
+    sellerDomain: entry.sellerDomain, keyHint: entry.keyHint, expiresOn: entry.expiresOn, backup: entry.backup === true, ...base(entry.plugin),
   }));
   const known = new Set([...core, ...developer].map((purchase) => purchase.id));
   const authored = new Set(link?.authoredPlugins || []);

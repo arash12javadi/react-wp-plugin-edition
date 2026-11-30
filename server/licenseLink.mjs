@@ -40,9 +40,9 @@ export const LICENSE_LINK_CONFIG_KEY = 'license_link_config';
  * What this core stores from a sync answer. Raise it whenever `syncLicenses` starts keeping a new field: the stored ETag describes
  * the platform's answer, not what an older core saved from it, so after an update the 304 would otherwise keep the new field empty
  * for good (20261128: walesdeals updated its core after react-wp.com began marking `authored` listings, and kept showing its own
- * plugin as a purchase). 2 = authored_plugins + developer_licenses.
+ * plugin as a purchase). 2 = authored_plugins + developer_licenses. 3 = `backup` on developer_licenses.
  */
-export const SYNC_FORMAT = 2;
+export const SYNC_FORMAT = 3;
 export const LICENSE_LINK_URL_ENV = 'RWP_LICENSE_LINK_URL';
 export const DEFAULT_LICENSE_LINK_URL = 'https://react-wp.com/api/v1/licenses';
 
@@ -150,11 +150,16 @@ export function developerLicensesFrom(value) {
       public_key: publicKey,
       version: VERSION.test(str(item?.version)) ? str(item.version) : '',
       expires_on: /^\d{4}-\d{2}-\d{2}$/.test(str(item?.expires_on)) ? str(item.expires_on) : '',
+      // The shop stopped answering and its developer agreed: install and update from react-wp.com's stored copy (signed by react-wp.com).
+      ...(item?.backup === true ? { backup: true } : {}),
     });
     if (out.size >= 200) break;
   }
   return [...out.values()];
 }
+
+/** What react-wp.com itself may hand this site: the plugins of the last sync, plus developer plugins served from its backup copy. */
+const licensedIdsOf = (row) => [...Object.keys(row.latest_versions || {}), ...row.developer_licenses.filter((entry) => entry.backup).map((entry) => entry.plugin)];
 
 /** The developer purchase the sync delivered for `plugin` (with a key and a shop to ask), or null. */
 export function developerEntryFor(row, plugin) {
@@ -289,6 +294,7 @@ export function publicLicenseLink(value, { env = globalThis.process?.env || {}, 
     authoredPlugins: row.authored_plugins,
     developerLicenses: row.developer_licenses.map((entry) => ({
       plugin: entry.plugin, name: entry.name, sellerDomain: entry.seller_domain, version: entry.version, expiresOn: entry.expires_on, keyHint: keyHint(entry.key),
+      ...(entry.backup ? { backup: true } : {}),
     })),
     rollbackPoints: Object.fromEntries(Object.entries(row.rollback_points).map(([id, point]) => [id, { version: point.version, at: point.at }])),
     // Installed by a sync, to be switched on by the Plugins screen once the deployment carries them.
@@ -410,12 +416,12 @@ export async function updateLicensedPlugin({ plugin, version = '', io, credentia
   // A plugin bought from a developer's own shop updates from that shop, with the shop's signature (server/developerPackages.mjs).
   const developer = developerEntryFor(row, plugin);
   let result;
-  if (developer) {
+  if (developer && !developer.backup) {
     const { updateDeveloperPlugin } = await import('./developerPackages.mjs');
     result = await updateDeveloperPlugin({ entry: developer, domain: row.domain, version, io, credentials, now, fetchImpl, chain, backup, readInstalled });
   } else {
     const { updateSoldPlugin } = await import('./pluginAutoInstall.mjs');
-    result = await updateSoldPlugin({ plugin, version, token, domain: row.domain, baseUrl: licenseLinkBase(env), io, credentials, now, fetchImpl, licensedIds: Object.keys(row.latest_versions || {}), chain, backup, readInstalled });
+    result = await updateSoldPlugin({ plugin, version, token, domain: row.domain, baseUrl: licenseLinkBase(env), io, credentials, now, fetchImpl, licensedIds: licensedIdsOf(row), chain, backup, readInstalled });
   }
   await rememberRollback({ io, plugin: str(plugin), result, now });
   return result;
@@ -473,12 +479,12 @@ export async function installLicensedPlugin({ plugin, version = '', io, credenti
     throw new LicenseLinkError(503, error instanceof Error ? error.message : `The stored site token could not be opened with ${SECRET_BOX_KEY_ENV}.`, 'token_unreadable');
   }
   const developer = developerEntryFor(row, plugin);
-  if (developer) {
+  if (developer && !developer.backup) {
     const { installDeveloperPlugin } = await import('./developerPackages.mjs');
     return installDeveloperPlugin({ entry: developer, domain: row.domain, version, io, credentials, now, fetchImpl });
   }
   const { installSoldPlugin } = await import('./pluginAutoInstall.mjs');
-  return installSoldPlugin({ plugin, version, token, domain: row.domain, baseUrl: licenseLinkBase(env), io, credentials, now, fetchImpl, licensedIds: Object.keys(row.latest_versions || {}) });
+  return installSoldPlugin({ plugin, version, token, domain: row.domain, baseUrl: licenseLinkBase(env), io, credentials, now, fetchImpl, licensedIds: licensedIdsOf(row) });
 }
 
 /** Turns the automatic install of assigned plugins on or off. Everything else on the row stays as it is. */

@@ -367,6 +367,12 @@ export default function MyPurchases() {
                 {purchase.keyHint ? <> · key <code>{purchase.keyHint}</code></> : null}
                 {seat ? ` · ${seat.used} of ${seat.seats_label.toLowerCase()} in use${seat.active_here ? ', including this site' : ''}` : ''}
               </p>
+              {purchase.backup && (
+                <p className={styles.muted} role="note">
+                  {purchase.sellerDomain} has stopped answering. You keep this plugin: react-wp.com installs its last version from a backup copy the
+                  developer agreed to. There will be no new versions or support from the developer.
+                </p>
+              )}
               <div className={styles.rowActions}>
                 {!purchase.installed && purchase.licensed && (
                   <button type="button" className={styles.primary} disabled={working !== ''} onClick={() => void installOne(purchase)}>
