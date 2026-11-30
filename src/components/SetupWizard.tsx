@@ -16,12 +16,6 @@ interface StepMeta {
   subtitle: string;
 }
 
-interface ComingSoonOption {
-  id: string;
-  label: string;
-  hint: string;
-}
-
 interface AdminReport {
   id?: string;
   email?: string;
@@ -35,22 +29,30 @@ interface EnvRow {
   client: boolean;
 }
 
+/** Where the site runs. `node` keeps a config file on disk; `vercel` reads environment variables. */
+type Host = 'node' | 'vercel';
+/** The database. `sqlite` is a local file opened through LibSQL (no native module to compile). */
+type Database = 'supabase' | 'postgres' | 'mysql' | 'sqlite' | 'libsql';
+/** Which API server answered: `classic` is server.mjs (Supabase only), `universal` the Hono engine (every database). */
+type Engine = 'classic' | 'universal' | 'unknown';
+
 const STEPS: StepMeta[] = [
-  { id: 1, title: 'Supabase', subtitle: 'Connect your Supabase project' },
+  { id: 1, title: 'Hosting & database', subtitle: 'Where the site runs and where it keeps its data' },
   { id: 2, title: 'Site & Admin', subtitle: 'Name your site and create the administrator' },
-  { id: 3, title: 'Deploy to Vercel', subtitle: 'Provision the database and launch' },
+  { id: 3, title: 'Install', subtitle: 'Create the database tables and launch' },
 ];
 
-const OTHER_DATABASES: ComingSoonOption[] = [
-  { id: 'postgres', label: 'Self-Hosted PostgreSQL', hint: 'Neon, Render, Railway or your own server.' },
-  { id: 'mysql', label: 'MySQL / MariaDB', hint: 'PlanetScale, Hostinger Remote MySQL, Railway.' },
-  { id: 'sqlite', label: 'SQLite (Local File)', hint: 'Embedded local .db file on a writable disk.' },
-  { id: 'libsql', label: 'SQLite / Turso (LibSQL)', hint: 'Serverless HTTP-based SQLite.' },
+const HOSTS: Array<{ id: Host; label: string; hint: string }> = [
+  { id: 'node', label: 'This computer or a Node.js server', hint: 'Your own computer (npm start), a VPS, Docker, Render, Railway or a Node.js hosting plan. The settings are saved in data/react-wp-config.json, so the site works as soon as it is installed.' },
+  { id: 'vercel', label: 'Vercel', hint: 'Serverless. Vercel keeps no files, so the wizard gives you environment variables to paste into the Vercel project, then you redeploy.' },
 ];
 
-const OTHER_HOSTS: ComingSoonOption[] = [
-  { id: 'node', label: 'Persistent Node Server / VPS', hint: 'Docker, DigitalOcean, Render with a persistent disk.' },
-  { id: 'edge', label: 'Edge (Cloudflare / Bun / Deno)', hint: 'Workers, Pages and other read-only edge runtimes.' },
+const DATABASES: Array<{ id: Database; label: string; hint: string }> = [
+  { id: 'supabase', label: 'Supabase', hint: 'PostgreSQL with sign-in, email confirmation, file storage and realtime built in. Recommended, and what every feature is tested on.' },
+  { id: 'postgres', label: 'PostgreSQL', hint: 'Any PostgreSQL database: Neon, Render, Railway, your own server. Sign-in is handled by React-WP itself.' },
+  { id: 'mysql', label: 'MySQL / MariaDB', hint: 'Hostinger, cPanel, PlanetScale, Railway or your own server. Sign-in is handled by React-WP itself.' },
+  { id: 'sqlite', label: 'SQLite file', hint: 'One file on this server\'s disk. Good for a local copy or a small site on a VPS; not for Vercel.' },
+  { id: 'libsql', label: 'Turso (LibSQL)', hint: 'Hosted SQLite over HTTP. Works on Vercel and on any server.' },
 ];
 
 const SUPABASE_URL_PATTERN = /^https:\/\/[a-z0-9][a-z0-9-]*\.supabase\.co\/?$/i;
@@ -58,10 +60,17 @@ const SUPABASE_URL_PATTERN = /^https:\/\/[a-z0-9][a-z0-9-]*\.supabase\.co\/?$/i;
 const VARIABLE_GUIDE: Record<string, string> = {
   DB_TYPE: 'Older name for VITE_DB_TYPE. Not needed: you can delete it.',
   VITE_DB_TYPE: 'The database engine. Only written for a non-Supabase engine; Supabase needs no engine variable.',
-  DATABASE_URL: 'Server-only direct PostgreSQL connection (contains the database password). Add it to Vercel as a server variable, never prefixed with VITE_.',
+  DATABASE_URL: 'Server-only database connection (contains the database password). Never prefix it with VITE_.',
   VITE_SUPABASE_URL: 'Public Supabase project URL. Safe to ship to the browser.',
   VITE_SUPABASE_PUBLISHABLE_KEY: 'Public anon/publishable key. Safe to ship to the browser.',
-  JWT_SECRET: 'Server-only secret for non-Supabase auth. Only needed for a non-Supabase engine. Never prefixed with VITE_.',
+  JWT_SECRET: 'Server-only secret that signs sign-in sessions on a non-Supabase database. Keep it private and never change it, or everyone is signed out.',
+  SQLITE_FILE: 'Where the SQLite file lives on the server.',
+  LIBSQL_AUTH_TOKEN: 'Server-only Turso access token.',
+  DB_HOST: 'Database host.',
+  DB_PORT: 'Database port.',
+  DB_NAME: 'Database name.',
+  DB_USER: 'Database user.',
+  DB_PASSWORD: 'Server-only database password.',
 };
 
 const trim = (value: string): string => value.trim();
@@ -82,17 +91,42 @@ const vercelDeployUrl = (): string | undefined => {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
   return env?.VITE_VERCEL_DEPLOY_URL || undefined;
 };
+
+/** Why a host and database cannot be combined, or '' when they can. */
+function incompatibility(host: Host, database: Database): string {
+  if (host === 'vercel' && database === 'sqlite') {
+    return 'Vercel keeps no files between requests, so a SQLite file would be lost. Choose Turso (hosted SQLite), Supabase, PostgreSQL or MySQL.';
+  }
+  return '';
+}
+
+/** A warning worth reading before choosing, but not a refusal. */
+function caution(host: Host, database: Database): string {
+  if (host === 'vercel' && database === 'mysql') {
+    return 'Shared MySQL hosting (Hostinger, cPanel) usually blocks connections from Vercel. Use a cloud MySQL (Railway, PlanetScale) or allow remote connections first.';
+  }
+  if (database !== 'supabase') {
+    return 'Some features need Supabase: email confirmation of new accounts, realtime chat updates and the Supabase file storage. Everything else works.';
+  }
+  return '';
+}
+
 export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWizardProps) {
   const [step, setStep] = useState(1);
+
+  const [host, setHost] = useState<Host>('node');
+  const [database, setDatabase] = useState<Database>('supabase');
+  const [engine, setEngine] = useState<Engine>('unknown');
 
   const [supabaseUrl, setSupabaseUrl] = useState('');
   const [supabaseKey, setSupabaseKey] = useState('');
   const [dbPassword, setDbPassword] = useState('');
   const [connectionString, setConnectionString] = useState('');
+  const [sqliteFile, setSqliteFile] = useState('data/react-wp.db');
+  const [libsqlToken, setLibsqlToken] = useState('');
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [showKey, setShowKey] = useState(false);
   const [openDrawer, setOpenDrawer] = useState<string | null>(null);
-  const [comingSoonNote, setComingSoonNote] = useState('');
 
   const [siteTitle, setSiteTitle] = useState('');
   const [siteTagline, setSiteTagline] = useState('');
@@ -121,13 +155,42 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
     }).__REACT_WP_CONFIG__;
     if (injected?.supabaseUrl) setSupabaseUrl(injected.supabaseUrl);
     if (injected?.supabasePublishableKey) setSupabaseKey(injected.supabasePublishableKey);
+    // Which API server is answering decides which databases can be installed from here.
+    void fetch('/api/install/check', { cache: 'no-store' })
+      .then((response) => response.json())
+      .then((payload: { engine?: string }) => setEngine(payload.engine === 'universal' ? 'universal' : payload.engine === 'classic' ? 'classic' : 'unknown'))
+      .catch(() => setEngine('unknown'));
+    // A site opened on a *.vercel.app address is almost certainly being installed for Vercel.
+    if (/\.vercel\.app$/i.test(window.location.hostname)) setHost('vercel');
   }, []);
 
+  const needsUniversal = database !== 'supabase' && engine === 'classic';
+  const blocked = incompatibility(host, database);
+
   const validateStep1 = (): string => {
-    const url = trim(supabaseUrl);
-    if (!url) return 'Enter your Supabase project URL.';
-    if (!SUPABASE_URL_PATTERN.test(url)) return 'The Supabase URL should look like https://your-project-ref.supabase.co';
-    if (!trim(supabaseKey)) return 'Enter the publishable (anon) key from your Supabase project.';
+    if (blocked) return blocked;
+    if (needsUniversal) return 'This server installs Supabase only. Start the universal server (see the box above), then reload this page.';
+    if (database === 'supabase') {
+      const url = trim(supabaseUrl);
+      if (!url) return 'Enter your Supabase project URL.';
+      if (!SUPABASE_URL_PATTERN.test(url)) return 'The Supabase URL should look like https://your-project-ref.supabase.co';
+      if (!trim(supabaseKey)) return 'Enter the publishable (anon) key from your Supabase project.';
+      return '';
+    }
+    if (database === 'postgres' || database === 'mysql') {
+      const scheme = database === 'mysql' ? /^mysql:\/\//i : /^postgres(ql)?:\/\//i;
+      if (!scheme.test(trim(connectionString))) {
+        return database === 'mysql'
+          ? 'Enter a connection string like mysql://user:password@host:3306/database'
+          : 'Enter a connection string like postgresql://user:password@host:5432/database';
+      }
+      return '';
+    }
+    if (database === 'sqlite') {
+      if (!trim(sqliteFile) || /[<>"|?*]/.test(sqliteFile)) return 'Enter a file path such as data/react-wp.db';
+      return '';
+    }
+    if (!/^(libsql|https):\/\//i.test(trim(connectionString))) return 'Enter the Turso database URL (libsql://your-db.turso.io).';
     return '';
   };
 
@@ -139,17 +202,28 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
     return '';
   };
 
-  const connectionBody = (): Record<string, unknown> => ({
-    dbType: 'supabase',
-    supabaseUrl: trim(supabaseUrl),
-    supabasePublishableKey: trim(supabaseKey),
-    supabaseKey: trim(supabaseKey),
-    databaseUrl: trim(connectionString) || undefined,
-    connectionString: trim(connectionString) || undefined,
-    dbPassword: trim(dbPassword) || undefined,
-    password: trim(dbPassword) || undefined,
-    connectionTimeoutMs: 15000,
-  });
+  const connectionBody = (): Record<string, unknown> => {
+    if (database === 'supabase') {
+      return {
+        dbType: 'supabase',
+        supabaseUrl: trim(supabaseUrl),
+        supabasePublishableKey: trim(supabaseKey),
+        supabaseKey: trim(supabaseKey),
+        databaseUrl: trim(connectionString) || undefined,
+        connectionString: trim(connectionString) || undefined,
+        dbPassword: trim(dbPassword) || undefined,
+        password: trim(dbPassword) || undefined,
+        connectionTimeoutMs: 15000,
+      };
+    }
+    if (database === 'sqlite') {
+      return { dbType: 'libsql', sqliteFile: trim(sqliteFile), connectionTimeoutMs: 15000 };
+    }
+    if (database === 'libsql') {
+      return { dbType: 'libsql', databaseUrl: trim(connectionString), libsqlAuthToken: trim(libsqlToken) || undefined, connectionTimeoutMs: 15000 };
+    }
+    return { dbType: database, databaseUrl: trim(connectionString), connectionString: trim(connectionString), connectionTimeoutMs: 15000 };
+  };
 
   const testConnection = async (): Promise<void> => {
     const validation = validateStep1();
@@ -175,7 +249,7 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
       if (!response.ok || payload.ok === false || payload.success === false) {
         throw new Error(payload.error || payload.message || `Connection test failed (HTTP ${response.status}).`);
       }
-      setHealth({ ok: true, message: payload.message || 'Connected to Supabase.' });
+      setHealth({ ok: true, message: payload.message || 'Connected.' });
     } catch (err) {
       setHealth({ ok: false, message: err instanceof Error ? err.message : describeDbError(err) });
     } finally {
@@ -202,8 +276,9 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
 
   const installBody = (adminUserId: string): Record<string, unknown> => ({
     ...connectionBody(),
-    deployment: 'serverless',
-    saveSettings: false,
+    deployment: host === 'node' ? 'node' : 'serverless',
+    // A Node server keeps data/react-wp-config.json, so the site works without a restart; Vercel cannot.
+    saveSettings: host === 'node',
     storage: 'local',
     siteTitle: trim(siteTitle),
     siteTagline: trim(siteTagline),
@@ -213,7 +288,7 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
   });
 
   const runInstall = async (): Promise<void> => {
-    const validation = validateStep2();
+    const validation = validateStep2() || validateStep1();
     if (validation) {
       setError(validation);
       return;
@@ -225,7 +300,9 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
     setInstallDone(false);
     setAdminReport(null);
     try {
-      const adminUserId = await createSupabaseAdmin();
+      // Supabase accounts are created with Supabase Auth; every other database gets its administrator
+      // from the server, with the password sent here.
+      const adminUserId = database === 'supabase' ? await createSupabaseAdmin() : '';
       const response = await fetch('/api/install-schema', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -257,13 +334,15 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
     setLoading(true);
     setVerifyStatus('Checking the deployed environment...');
     try {
-      const response = await fetch('/api/install/check');
+      const response = await fetch('/api/install/check', { cache: 'no-store' });
       const payload = (await response.json().catch(() => ({}))) as { installed?: boolean };
       if (payload.installed) {
         finishSetup();
         return;
       }
-      setVerifyStatus('Not ready yet. Add the environment variables to Vercel, redeploy, then press Verify again.');
+      setVerifyStatus(installMode === 'persistent'
+        ? 'The server does not report the site as installed yet. Restart it (stop it, then run the same start command again) and press this button again.'
+        : 'Not ready yet. Add the environment variables to Vercel, redeploy, then press Verify again.');
     } catch {
       setVerifyStatus('Could not reach the verification endpoint. Redeploy with the environment variables, then try again.');
     } finally {
@@ -315,7 +394,7 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
     if (adminReport.role === 'administrator') {
       return (
         <div className={styles.successBox}>
-          <strong>Administrator confirmed:</strong> <code>{email}</code> is in the <code>profiles</code> table with the <code>administrator</code> role.
+          <strong>Administrator confirmed:</strong> <code>{email}</code> has the <code>administrator</code> role.
         </div>
       );
     }
@@ -326,10 +405,6 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
         Register the account on <code>/register</code>, then run this step again, or promote it by hand under <strong>Users</strong> in the dashboard.
       </div>
     );
-  };
-
-  const comingSoonClick = (option: ComingSoonOption): void => {
-    setComingSoonNote(`${option.label} is not available yet. This version deploys exclusively on Supabase + Vercel; ${option.label} is coming in a future release.`);
   };
 
   const drawer = (id: string, title: string, body: ReactNode): ReactNode => {
@@ -345,18 +420,104 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
     );
   };
 
-  const comingSoonGrid = (options: ComingSoonOption[]): ReactNode => (
-    <div className={styles.comingSoonGrid}>
-      {options.map((option) => (
-        <button key={option.id} type="button" className={styles.comingSoonCard} title="Coming Soon" onClick={() => comingSoonClick(option)}>
-          <span className={styles.comingSoonLabel}>{option.label}</span>
-          <span className={`${styles.badge} ${styles.badgeComing}`}>Coming Soon</span>
-          <small>{option.hint}</small>
-        </button>
-      ))}
-    </div>
+  const optionCard = (id: string, label: string, hint: string, selected: boolean, onSelect: () => void, disabledReason = ''): ReactNode => (
+    <button
+      key={id}
+      type="button"
+      className={`${styles.optionCard} ${selected ? styles.optionCardSelected : ''} ${disabledReason ? styles.optionCardDisabled : ''}`}
+      aria-pressed={selected}
+      disabled={Boolean(disabledReason)}
+      title={disabledReason || undefined}
+      onClick={() => {
+        onSelect();
+        setHealth(null);
+        setError('');
+      }}
+    >
+      <span className={styles.optionCardLabel}>{label}</span>
+      <small>{disabledReason || hint}</small>
+    </button>
   );
+
   const deployUrl = vercelDeployUrl();
+  const hostLabel = HOSTS.find((item) => item.id === host)?.label || host;
+  const databaseLabel = DATABASES.find((item) => item.id === database)?.label || database;
+  const warning = caution(host, database);
+
+  const supabaseFields = (
+    <>
+      <div className={styles.formGroup}>
+        <label htmlFor="supabaseUrl">Supabase URL</label>
+        <input id="supabaseUrl" type="url" value={supabaseUrl} onChange={(event) => setSupabaseUrl(event.target.value)}
+          placeholder="https://your-project-ref.supabase.co" autoComplete="url" />
+        <small>Found under Project Settings -&gt; API in your Supabase dashboard.</small>
+      </div>
+
+      <div className={styles.formGroup}>
+        <label htmlFor="supabaseKey">Publishable / anon key</label>
+        <input id="supabaseKey" type={showKey ? 'text' : 'password'} value={supabaseKey} onChange={(event) => setSupabaseKey(event.target.value)}
+          placeholder="sb_publishable_..." autoComplete="off" />
+        <small>
+          The publishable key is safe to ship to the browser.{' '}
+          <button type="button" className={styles.revealButton} onClick={() => setShowKey((value) => !value)}>
+            {showKey ? 'Hide' : 'Show'}
+          </button>
+        </small>
+      </div>
+
+      <div className={styles.formGroup}>
+        <label htmlFor="dbPassword">Database password (recommended)</label>
+        <input id="dbPassword" type="password" value={dbPassword} onChange={(event) => setDbPassword(event.target.value)}
+          placeholder="The password you set for the postgres role" autoComplete="off" />
+        <small>Used once to create the tables and the administrator. It is never sent to the browser bundle.</small>
+      </div>
+
+      <button type="button" className={styles.guideToggle} onClick={() => setAdvancedOpen((value) => !value)}>
+        {advancedOpen ? 'Hide' : 'Show'} advanced connection string
+      </button>
+      {advancedOpen && (
+        <div className={styles.formGroup} style={{ marginTop: '0.75rem' }}>
+          <label htmlFor="connectionString">Full connection string (optional)</label>
+          <input id="connectionString" type="password" value={connectionString} onChange={(event) => setConnectionString(event.target.value)}
+            placeholder="postgresql://postgres:...@db.your-project-ref.supabase.co:5432/postgres" autoComplete="off" />
+          <small>If provided, it overrides the password above. Use the direct connection string, not the pooler.</small>
+        </div>
+      )}
+    </>
+  );
+
+  const otherFields = (
+    <>
+      {(database === 'postgres' || database === 'mysql') && (
+        <div className={styles.formGroup}>
+          <label htmlFor="connectionString">Connection string</label>
+          <input id="connectionString" type="password" value={connectionString} onChange={(event) => setConnectionString(event.target.value)}
+            placeholder={database === 'mysql' ? 'mysql://user:password@host:3306/database' : 'postgresql://user:password@host:5432/database'} autoComplete="off" />
+          <small>From your database provider. It stays on the server: it is saved in the server&apos;s config file or your host&apos;s environment variables, never in the browser bundle.</small>
+        </div>
+      )}
+      {database === 'sqlite' && (
+        <div className={styles.formGroup}>
+          <label htmlFor="sqliteFile">Database file</label>
+          <input id="sqliteFile" type="text" value={sqliteFile} onChange={(event) => setSqliteFile(event.target.value)} placeholder="data/react-wp.db" />
+          <small>A path on this server, relative to the React-WP folder. The file is created if it does not exist. Back it up with the rest of the folder.</small>
+        </div>
+      )}
+      {database === 'libsql' && (
+        <>
+          <div className={styles.formGroup}>
+            <label htmlFor="libsqlUrl">Turso database URL</label>
+            <input id="libsqlUrl" type="url" value={connectionString} onChange={(event) => setConnectionString(event.target.value)} placeholder="libsql://your-db-your-org.turso.io" />
+          </div>
+          <div className={styles.formGroup}>
+            <label htmlFor="libsqlToken">Auth token</label>
+            <input id="libsqlToken" type="password" value={libsqlToken} onChange={(event) => setLibsqlToken(event.target.value)} autoComplete="off" />
+            <small>Created with <code>turso db tokens create &lt;database&gt;</code>. Server-only.</small>
+          </div>
+        </>
+      )}
+    </>
+  );
 
   return (
     <div className={styles.container}>
@@ -378,8 +539,8 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
             })}
           </ol>
           <div className={styles.sidebarNote}>
-            <strong>This version</strong>
-            Supabase + Vercel only. Other platforms and databases are marked as coming soon.
+            <strong>Your choice</strong>
+            {hostLabel} with {databaseLabel}.
           </div>
         </aside>
 
@@ -406,70 +567,28 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
 
                 {error && <div className={styles.errorBox}>{error}</div>}
 
-                <div className={styles.formGroup}>
-                  <label htmlFor="supabaseUrl">Supabase URL</label>
-                  <input
-                    id="supabaseUrl"
-                    type="url"
-                    value={supabaseUrl}
-                    onChange={(event) => setSupabaseUrl(event.target.value)}
-                    placeholder="https://your-project-ref.supabase.co"
-                    autoComplete="url"
-                  />
-                  <small>Found under Project Settings -&gt; API in your Supabase dashboard.</small>
-                </div>
+                <h3 className={styles.sectionTitle}>Where will this site run?</h3>
+                {HOSTS.map((item) => optionCard(item.id, item.label, item.hint, host === item.id, () => setHost(item.id)))}
 
-                <div className={styles.formGroup}>
-                  <label htmlFor="supabaseKey">Publishable / anon key</label>
-                  <input
-                    id="supabaseKey"
-                    type={showKey ? 'text' : 'password'}
-                    value={supabaseKey}
-                    onChange={(event) => setSupabaseKey(event.target.value)}
-                    placeholder="sb_publishable_..."
-                    autoComplete="off"
-                  />
-                  <small>
-                    The publishable key is safe to ship to the browser.{' '}
-                    <button type="button" className={styles.revealButton} onClick={() => setShowKey((value) => !value)}>
-                      {showKey ? 'Hide' : 'Show'}
-                    </button>
-                  </small>
-                </div>
+                <h3 className={styles.sectionTitle}>Which database?</h3>
+                {DATABASES.map((item) => optionCard(item.id, item.label, item.hint, database === item.id, () => setDatabase(item.id), incompatibility(host, item.id)))}
 
-                <div className={styles.formGroup}>
-                  <label htmlFor="dbPassword">Database password (recommended)</label>
-                  <input
-                    id="dbPassword"
-                    type="password"
-                    value={dbPassword}
-                    onChange={(event) => setDbPassword(event.target.value)}
-                    placeholder="The password you set for the postgres role"
-                    autoComplete="off"
-                  />
-                  <small>Used once to create the tables and the administrator. It is never sent to the browser bundle.</small>
-                </div>
+                {warning && <p className={styles.sectionHint}>{warning}</p>}
 
-                <button type="button" className={styles.guideToggle} onClick={() => setAdvancedOpen((value) => !value)}>
-                  {advancedOpen ? 'Hide' : 'Show'} advanced connection string
-                </button>
-                {advancedOpen && (
-                  <div className={styles.formGroup} style={{ marginTop: '0.75rem' }}>
-                    <label htmlFor="connectionString">Full connection string (optional)</label>
-                    <input
-                      id="connectionString"
-                      type="password"
-                      value={connectionString}
-                      onChange={(event) => setConnectionString(event.target.value)}
-                      placeholder="postgresql://postgres:...@db.your-project-ref.supabase.co:5432/postgres"
-                      autoComplete="off"
-                    />
-                    <small>If provided, it overrides the password above. Use the direct connection string, not the pooler.</small>
+                {needsUniversal && (
+                  <div className={styles.errorBox}>
+                    <strong>This server installs Supabase only.</strong> It is <code>server.mjs</code> (started by <code>npm start</code> or
+                    <code> npm run dev</code>). {databaseLabel} needs the universal server, which speaks every database. Stop this one and run:
+                    <pre>npm run start:hono</pre>
+                    or, while developing, <code>npm run dev:universal</code>. Then reload this page. On Vercel the universal server is what runs, so nothing needs changing there.
                   </div>
                 )}
 
+                <h3 className={styles.sectionTitle}>Connect to {databaseLabel}</h3>
+                {database === 'supabase' ? supabaseFields : otherFields}
+
                 <div className={styles.buttonRow}>
-                  <button type="button" className={styles.buttonSecondary} onClick={() => void testConnection()} disabled={loading}>
+                  <button type="button" className={styles.buttonSecondary} onClick={() => void testConnection()} disabled={loading || Boolean(blocked) || needsUniversal}>
                     {loading ? 'Testing...' : 'Test Connection'}
                   </button>
                 </div>
@@ -478,53 +597,57 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
                 )}
 
                 <div className={styles.buttonRow}>
-                  <button
-                    type="button"
-                    className={styles.buttonPrimary}
-                    disabled={loading}
+                  <button type="button" className={styles.buttonPrimary} disabled={loading}
                     onClick={() => {
                       const validation = validateStep1();
                       if (validation) {
                         setError(validation);
                         return;
                       }
+                      setError('');
                       setStep(2);
-                    }}
-                  >
+                    }}>
                     Continue
                   </button>
                 </div>
 
-                <h3 className={styles.sectionTitle}>Help with Supabase</h3>
-                {drawer('url', 'Where do I find the URL and key?', (
+                {database === 'supabase' && (
                   <>
-                    <p>Open your Supabase project, then go to <strong>Project Settings -&gt; API</strong>.</p>
-                    <p>The <strong>Project URL</strong> is the Supabase URL, and the <strong>anon public</strong> or <strong>publishable</strong> key is the key.</p>
+                    <h3 className={styles.sectionTitle}>Help with Supabase</h3>
+                    {drawer('url', 'Where do I find the URL and key?', (
+                      <>
+                        <p>Open your Supabase project, then go to <strong>Project Settings -&gt; API</strong>.</p>
+                        <p>The <strong>Project URL</strong> is the Supabase URL, and the <strong>anon public</strong> or <strong>publishable</strong> key is the key.</p>
+                        <ul className={styles.helpList}>
+                          <li><a className={styles.helpLink} href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">Supabase Dashboard</a></li>
+                          <li><a className={styles.helpLink} href="https://supabase.com/docs/guides/api/api-keys" target="_blank" rel="noopener noreferrer">API keys documentation</a></li>
+                        </ul>
+                      </>
+                    ))}
+                    {drawer('password', 'How do I find my database password?', (
+                      <>
+                        <p>Go to <strong>Project Settings -&gt; Database</strong> and reset the password for the <code>postgres</code> role if you do not remember it.</p>
+                        <ul className={styles.helpList}>
+                          <li><a className={styles.helpLink} href="https://supabase.com/docs/guides/database/connecting-to-postgres" target="_blank" rel="noopener noreferrer">Connecting to your database</a></li>
+                        </ul>
+                      </>
+                    ))}
+                  </>
+                )}
+                {drawer('local', 'Installing on your own computer', (
+                  <>
+                    <p>Install Node.js 22 or newer, open a terminal in the React-WP folder and run <code>npm install</code>, then:</p>
                     <ul className={styles.helpList}>
-                      <li><a className={styles.helpLink} href="https://supabase.com/dashboard" target="_blank" rel="noopener noreferrer">Supabase Dashboard</a></li>
-                      <li><a className={styles.helpLink} href="https://supabase.com/docs/guides/api/api-keys" target="_blank" rel="noopener noreferrer">API keys documentation</a></li>
+                      <li><code>npm start</code> — builds the site and serves it on http://localhost:3000 (Supabase).</li>
+                      <li><code>npm run start:hono</code> — the same, with every database (PostgreSQL, MySQL, SQLite, Turso).</li>
+                      <li><code>npm run dev</code> / <code>npm run dev:universal</code> — for changing the code, with live reload on :5173.</li>
                     </ul>
+                    <p>Choose <strong>This computer or a Node.js server</strong> above. The wizard saves the settings in <code>data/react-wp-config.json</code>; keep that file private.</p>
                   </>
                 ))}
-                {drawer('password', 'How do I find my database password?', (
-                  <>
-                    <p>Go to <strong>Project Settings -&gt; Database</strong> and reset the password for the <code>postgres</code> role if you do not remember it.</p>
-                    <ul className={styles.helpList}>
-                      <li><a className={styles.helpLink} href="https://supabase.com/docs/guides/database/connecting-to-postgres" target="_blank" rel="noopener noreferrer">Connecting to your database</a></li>
-                    </ul>
-                  </>
-                ))}
-
-                <h3 className={styles.sectionTitle}>Other databases</h3>
-                <p className={styles.sectionHint}>React-WP will support more backends in a future release. They stay in the codebase but are disabled in this version.</p>
-                {comingSoonGrid(OTHER_DATABASES)}
-
-                <h3 className={styles.sectionTitle}>Other hosts</h3>
-                <p className={styles.sectionHint}>This version deploys to Vercel. Self-hosted and edge targets are coming soon.</p>
-                {comingSoonGrid(OTHER_HOSTS)}
-                {comingSoonNote && <div className={styles.comingSoonNote}>{comingSoonNote}</div>}
               </>
             )}
+
             {step === 2 && (
               <>
                 {error && <div className={styles.errorBox}>{error}</div>}
@@ -568,8 +691,9 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
                       setError(validation);
                       return;
                     }
+                    setError('');
                     setStep(3);
-                  }}>Review & Deploy</button>
+                  }}>Review & Install</button>
                 </div>
               </>
             )}
@@ -579,21 +703,23 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
                 {error && <div className={styles.errorBox}>{error}</div>}
 
                 <p className={styles.guideBox}>
-                  The installer connects to Supabase over a direct PostgreSQL connection, creates the core
-                  tables (<code>options</code>, <code>posts</code>, <code>pages</code>, <code>profiles</code> and
-                  more), promotes your administrator and returns the environment variables for Vercel.
+                  The installer connects to the database, creates the core tables (<code>options</code>, <code>posts</code>,
+                  {' '}<code>pages</code>, <code>profiles</code> and more) and your administrator.{' '}
+                  {host === 'node'
+                    ? 'It saves the connection in data/react-wp-config.json on this server, so the site opens straight away.'
+                    : 'It then gives you the environment variables for Vercel.'}
                 </p>
 
                 <div className={styles.summaryList}>
-                  <div><span>Host</span><strong>Vercel</strong></div>
-                  <div><span>Database</span><strong>Supabase</strong></div>
+                  <div><span>Host</span><strong>{hostLabel}</strong></div>
+                  <div><span>Database</span><strong>{databaseLabel}</strong></div>
                   <div><span>Site</span><strong>{siteTitle || 'My React-WP Site'}</strong></div>
                   <div><span>Admin</span><strong>{adminEmail}</strong></div>
                 </div>
 
                 <div className={styles.buttonRow}>
                   <button type="button" className={styles.buttonPrimary} onClick={() => void runInstall()} disabled={loading}>
-                    {loading ? 'Provisioning...' : 'Finish Installation'}
+                    {loading ? 'Installing...' : 'Finish Installation'}
                   </button>
                 </div>
                 <button type="button" className={styles.buttonSecondary} onClick={() => setStep(2)} disabled={loading}>Back</button>
@@ -604,86 +730,99 @@ export default function SetupWizard({ onComplete, onAlreadyInstalled }: SetupWiz
               <>
                 {adminNotice()}
 
-                <div className={styles.envToolbar}>
-                  <span className={styles.envToolbarTitle}>Environment variables for Vercel</span>
-                  <div className={styles.envActions}>
-                    <button type="button" className={styles.buttonSecondary} onClick={copyEnv}>
-                      {copyStatus === 'copied' ? 'Copied' : copyStatus === 'manual' ? 'Selected - press Ctrl+C' : 'Copy'}
-                    </button>
-                    <button type="button" className={styles.buttonSecondary} onClick={downloadEnvFile}>Download .env.local</button>
+                {installMode === 'persistent' && (
+                  <div className={styles.successBox}>
+                    <strong>Installed.</strong> The settings are saved on this server in <code>data/react-wp-config.json</code>.
+                    Keep that file private, and copy it (or the variables below) to any other server that runs this site.
                   </div>
-                </div>
+                )}
 
-                <textarea ref={envRef} className={styles.envOutput} readOnly spellCheck={false} value={envOutput} onFocus={(event) => event.currentTarget.select()} aria-label="Generated environment variables" />
+                {envOutput && (
+                  <>
+                    <div className={styles.envToolbar}>
+                      <span className={styles.envToolbarTitle}>
+                        {installMode === 'persistent' ? 'The same settings as environment variables (for Docker or another host)' : 'Environment variables for Vercel'}
+                      </span>
+                      <div className={styles.envActions}>
+                        <button type="button" className={styles.buttonSecondary} onClick={copyEnv}>
+                          {copyStatus === 'copied' ? 'Copied' : copyStatus === 'manual' ? 'Selected - press Ctrl+C' : 'Copy'}
+                        </button>
+                        <button type="button" className={styles.buttonSecondary} onClick={downloadEnvFile}>Download .env.local</button>
+                      </div>
+                    </div>
 
-                <div className={styles.envGuide}>
-                  <h3>Client variables</h3>
-                  <ul className={styles.envTable}>
-                    {clientRows.map((row) => (
-                      <li key={row.key} className={`${styles.envRow} ${styles.envRowClient}`}>
-                        <div className={styles.envRowHead}>
-                          <span className={styles.envKey}>{row.key}</span>
-                          <span className={styles.envValue}>{row.value}</span>
-                        </div>
-                        <p className={styles.envRowNote}>{VARIABLE_GUIDE[row.key] || 'Public client variable.'}</p>
-                      </li>
-                    ))}
-                  </ul>
+                    <textarea ref={envRef} className={styles.envOutput} readOnly spellCheck={false} value={envOutput} onFocus={(event) => event.currentTarget.select()} aria-label="Generated environment variables" />
 
-                  {serverRows.length > 0 && (
-                    <>
-                      <h3 className={styles.serverEnvTitle}>Server-only variables</h3>
-                      <p className={styles.envRowNote}>
-                        Add these as Vercel server variables, <strong>not</strong> as <code>VITE_</code> variables.
-                        They are never sent to the browser.
-                      </p>
+                    <div className={styles.envGuide}>
+                      <h3>Client variables</h3>
                       <ul className={styles.envTable}>
-                        {serverRows.map((row) => (
-                          <li key={row.key} className={`${styles.envRow} ${styles.envRowServer}`}>
+                        {clientRows.map((row) => (
+                          <li key={row.key} className={`${styles.envRow} ${styles.envRowClient}`}>
                             <div className={styles.envRowHead}>
                               <span className={styles.envKey}>{row.key}</span>
                               <span className={styles.envValue}>{row.value}</span>
                             </div>
-                            <p className={styles.envRowNote}>{VARIABLE_GUIDE[row.key] || 'Server-only variable.'}</p>
+                            <p className={styles.envRowNote}>{VARIABLE_GUIDE[row.key] || 'Public client variable.'}</p>
                           </li>
                         ))}
                       </ul>
-                    </>
-                  )}
-                </div>
+
+                      {serverRows.length > 0 && (
+                        <>
+                          <h3 className={styles.serverEnvTitle}>Server-only variables</h3>
+                          <p className={styles.envRowNote}>
+                            Add these as server variables, <strong>not</strong> as <code>VITE_</code> variables.
+                            They are never sent to the browser.
+                          </p>
+                          <ul className={styles.envTable}>
+                            {serverRows.map((row) => (
+                              <li key={row.key} className={`${styles.envRow} ${styles.envRowServer}`}>
+                                <div className={styles.envRowHead}>
+                                  <span className={styles.envKey}>{row.key}</span>
+                                  <span className={styles.envValue}>{row.value}</span>
+                                </div>
+                                <p className={styles.envRowNote}>{VARIABLE_GUIDE[row.key] || 'Server-only variable.'}</p>
+                              </li>
+                            ))}
+                          </ul>
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
 
                 {installMode === 'serverless' && (
-                  <p className={styles.envNote}>
-                    Vercel keeps no writable filesystem, so the wizard could not save a config file. Paste
-                    the variables above into <strong>Project -&gt; Settings -&gt; Environment Variables</strong>,
-                    redeploy, then press Verify.
-                  </p>
+                  <>
+                    <p className={styles.envNote}>
+                      Vercel keeps no writable filesystem, so the wizard could not save a config file. Paste
+                      the variables above into <strong>Project -&gt; Settings -&gt; Environment Variables</strong>,
+                      redeploy, then press Verify.
+                    </p>
+                    {deployUrl ? (
+                      <a className={styles.deployButton} href={deployUrl} target="_blank" rel="noopener noreferrer">Deploy to Vercel</a>
+                    ) : (
+                      <div className={styles.guideBox}>
+                        To enable the one-click <strong>Deploy to Vercel</strong> button, set{' '}
+                        <code>VITE_VERCEL_DEPLOY_URL</code> to your Vercel deploy URL (see README). You can also
+                        import this project from the Vercel dashboard.
+                      </div>
+                    )}
+                    <div className={styles.guideBox}>
+                      <strong>Last step, after you sign in:</strong> connect this site to your own GitHub repository and
+                      Vercel project under <strong>Settings → Integrations → GitHub</strong> and then{' '}
+                      <strong>GitHub &amp; Vercel</strong>. You enter your GitHub and Vercel tokens there once; from then on
+                      plugin installs and core updates are committed to your repository and Vercel deploys them. Your tokens
+                      stay on this site — React-WP.com never receives them. This needs <code>RWP_SECRET_BOX_KEY</code> in
+                      this server&apos;s environment.
+                    </div>
+                  </>
                 )}
-
-                {deployUrl ? (
-                  <a className={styles.deployButton} href={deployUrl} target="_blank" rel="noopener noreferrer">Deploy to Vercel</a>
-                ) : (
-                  <div className={styles.guideBox}>
-                    To enable the one-click <strong>Deploy to Vercel</strong> button, set{' '}
-                    <code>VITE_VERCEL_DEPLOY_URL</code> to your Vercel deploy URL (see README). You can also
-                    import this project from the Vercel dashboard.
-                  </div>
-                )}
-
-                <div className={styles.guideBox}>
-                  <strong>Last step, after you sign in:</strong> connect this site to your own GitHub repository and
-                  Vercel project under <strong>Settings → Integrations → GitHub</strong> and then{' '}
-                  <strong>GitHub &amp; Vercel</strong>. You enter your GitHub and Vercel tokens there once; from then on
-                  plugin installs and core updates are committed to your repository and Vercel deploys them. Your tokens
-                  stay on this site — React-WP.com never receives them. This needs <code>RWP_SECRET_BOX_KEY</code> in
-                  this server&apos;s environment.
-                </div>
 
                 {verifyStatus && <p className={styles.guideBox}>{verifyStatus}</p>}
 
                 <div className={styles.buttonRow}>
                   <button type="button" className={styles.buttonPrimary} onClick={() => void verifyAndLaunch()} disabled={loading}>
-                    {loading ? 'Verifying...' : 'Verify & Launch Application'}
+                    {loading ? 'Checking...' : installMode === 'persistent' ? 'Open my site' : 'Verify & Launch Application'}
                   </button>
                 </div>
                 <button type="button" className={styles.buttonSecondary} onClick={() => setStep(2)} disabled={loading}>Back</button>

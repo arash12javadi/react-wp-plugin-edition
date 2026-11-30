@@ -279,6 +279,130 @@
           transition-duration: 0.2s;
         }
       }
+      /* Settings → Loading Screen (src/lib/preloader.js). Applied by the script after #rwp-boot below and by
+         BootSplash.tsx as data attributes and variables on .rwp-boot: the colours first, then one block per
+         style. Every style keeps to transform/opacity where it can, like the logo above. */
+      .rwp-boot[data-custom-bg] {
+        background-color: var(--rwp-boot-bg);
+        background-image: none;
+      }
+      .rwp-boot[data-custom-text],
+      .rwp-boot[data-custom-text] .rwp-boot-name,
+      .rwp-boot[data-custom-text] .rwp-boot-detail {
+        color: var(--rwp-boot-text);
+      }
+      .rwp-boot[data-custom-accent] .rwp-boot-fill {
+        background: var(--rwp-boot-accent);
+      }
+      .rwp-boot[data-custom-accent] .rwp-boot-track {
+        background: color-mix(in srgb, var(--rwp-boot-accent) 16%, transparent);
+      }
+      .rwp-boot[data-preloader="off"] {
+        visibility: hidden;
+      }
+      /* Hidden from sight, still read out: the status line is the overlay's live region. */
+      .rwp-boot[data-hide-status] .rwp-boot-label,
+      .rwp-boot[data-hide-status] .rwp-boot-detail,
+      .rwp-boot[data-style="bar"] .rwp-boot-label,
+      .rwp-boot[data-style="bar"] .rwp-boot-detail {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        min-height: 0;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .rwp-boot[data-hide-progress] .rwp-boot-track {
+        display: none;
+      }
+      .rwp-boot[data-style]:not([data-style="logo"]) .rwp-boot-logo > span {
+        display: none;
+      }
+      .rwp-boot[data-style="spinner"] .rwp-boot-logo,
+      .rwp-boot[data-style="dots"] .rwp-boot-logo,
+      .rwp-boot[data-style="image"] .rwp-boot-logo {
+        animation: none;
+      }
+      .rwp-boot[data-style="spinner"] .rwp-boot-logo {
+        width: 56px;
+        height: 56px;
+      }
+      .rwp-boot[data-style="spinner"] .rwp-boot-logo::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        box-sizing: border-box;
+        border: 5px solid color-mix(in srgb, var(--rwp-boot-accent, #31476a) 18%, transparent);
+        border-top-color: var(--rwp-boot-accent, #31476a);
+        border-radius: 50%;
+        animation: rwp-boot-spin 0.9s linear infinite;
+      }
+      .rwp-boot[data-style="dots"] .rwp-boot-logo {
+        width: 62px;
+        height: 30px;
+      }
+      .rwp-boot[data-style="dots"] .rwp-boot-logo::before {
+        content: "";
+        position: absolute;
+        top: 12px;
+        left: 0;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        color: var(--rwp-boot-accent, #31476a);
+        box-shadow: 0 0 0 currentColor, 24px 0 0 currentColor, 48px 0 0 currentColor;
+        animation: rwp-boot-dots 1.2s ease-in-out infinite;
+      }
+      .rwp-boot[data-style="bar"] .rwp-boot-logo,
+      .rwp-boot[data-style="bar"] .rwp-boot-name {
+        display: none;
+      }
+      .rwp-boot[data-style="bar"] .rwp-boot-track {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        max-width: none;
+        height: 3px;
+        border-radius: 0;
+      }
+      .rwp-boot[data-style="image"] .rwp-boot-logo {
+        width: var(--rwp-boot-image-size, 96px);
+        height: var(--rwp-boot-image-size, 96px);
+      }
+      .rwp-boot-image {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .rwp-boot[data-image-animation="pulse"] .rwp-boot-image {
+        animation: rwp-boot-pulse 1.6s ease-in-out infinite;
+      }
+      .rwp-boot[data-image-animation="float"] .rwp-boot-image {
+        animation: rwp-boot-float 3.6s ease-in-out infinite;
+      }
+      .rwp-boot[data-image-animation="spin"] .rwp-boot-image {
+        animation: rwp-boot-spin 2.4s linear infinite;
+      }
+      @keyframes rwp-boot-pulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.72; transform: scale(0.92); }
+      }
+      @keyframes rwp-boot-dots {
+        0%, 80%, 100% { box-shadow: 0 0 0 currentColor, 24px 0 0 currentColor, 48px 0 0 currentColor; }
+        20% { box-shadow: 0 -9px 0 currentColor, 24px 0 0 currentColor, 48px 0 0 currentColor; }
+        40% { box-shadow: 0 0 0 currentColor, 24px -9px 0 currentColor, 48px 0 0 currentColor; }
+        60% { box-shadow: 0 0 0 currentColor, 24px 0 0 currentColor, 48px -9px 0 currentColor; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .rwp-boot-logo::before,
+        .rwp-boot .rwp-boot-image {
+          animation: none;
+        }
+      }
     </style>
   </head>
   <body>
@@ -308,6 +432,73 @@
       <div class="rwp-boot-track" aria-hidden="true"><span class="rwp-boot-fill"></span></div>
       <p class="rwp-boot-detail" data-rwp-boot-detail hidden></p>
     </div>
+    <script>
+      // Settings → Loading Screen, applied before the first paint. Which settings: the ones the server wrote
+      // into this page (window.__RWP_PRELOADER__, `server/seo.mjs`), else the last ones this browser saw
+      // (localStorage, written by the app), else the ones baked into the build (`vite.config.js`). The
+      // values were checked by `src/lib/preloader.js` where they came from and are checked again here:
+      // text goes in as text, the image only as an http(s) or same-site address, colours only as #rrggbb.
+      // `window.__rwpApplyPreloader(element, settings)` is also what the app calls when the settings change
+      // while this overlay is still up.
+      (function () {
+        var HEX = /^#[0-9a-f]{6}$/i;
+        var STYLES = { logo: 1, spinner: 1, dots: 1, bar: 1, image: 1 };
+        function cached() {
+          try { return JSON.parse(window.localStorage.getItem('rwp_preloader') || 'null'); } catch (error) { return null; }
+        }
+        function safeImage(value) {
+          var text = String(value || '');
+          return /^(https?:\/\/|\/(?![\/\\]))[^\s"'<>`]*$/i.test(text) ? text : '';
+        }
+        window.__rwpApplyPreloader = function (boot, settings) {
+          if (!boot) return;
+          var s = settings || window.__RWP_PRELOADER__ || cached() || window.__RWP_PRELOADER_BUILD__;
+          if (!s || typeof s !== 'object') return;
+          var admin = /^\/(admin|builder)(\/|$)/.test(window.location.pathname);
+          var off = s.enabled === false || (s.show_on === 'site' && admin) || (s.show_on === 'admin' && !admin);
+          var image = safeImage(s.image_url);
+          var style = STYLES[s.style] ? s.style : 'logo';
+          if (style === 'image' && !image) style = 'logo';
+          boot.setAttribute('data-preloader', off ? 'off' : 'on');
+          boot.setAttribute('data-style', style);
+          var colours = [['background', '--rwp-boot-bg', 'data-custom-bg'], ['accent', '--rwp-boot-accent', 'data-custom-accent'], ['text_color', '--rwp-boot-text', 'data-custom-text']];
+          for (var i = 0; i < colours.length; i += 1) {
+            var c = colours[i];
+            if (HEX.test(s[c[0]] || '')) { boot.style.setProperty(c[1], s[c[0]]); boot.setAttribute(c[2], ''); }
+            else { boot.style.removeProperty(c[1]); boot.removeAttribute(c[2]); }
+          }
+          if (s.show_status === false) boot.setAttribute('data-hide-status', ''); else boot.removeAttribute('data-hide-status');
+          if (s.show_progress === false) boot.setAttribute('data-hide-progress', ''); else boot.removeAttribute('data-hide-progress');
+          var name = boot.querySelector('.rwp-boot-name');
+          if (name) {
+            if (!name.hasAttribute('data-original')) name.setAttribute('data-original', name.innerHTML);
+            var title = typeof s.title === 'string' ? s.title : 'React-WP';
+            if (title === 'React-WP') name.innerHTML = name.getAttribute('data-original');
+            else name.textContent = title;
+            name.hidden = !title;
+          }
+          var logo = boot.querySelector('.rwp-boot-logo');
+          var img = logo && logo.querySelector('.rwp-boot-image');
+          if (style === 'image' && logo) {
+            if (!img) { img = document.createElement('img'); img.className = 'rwp-boot-image'; img.alt = ''; logo.appendChild(img); }
+            if (img.getAttribute('src') !== image) img.setAttribute('src', image);
+            var size = Math.min(320, Math.max(24, Number(s.image_size) || 96));
+            boot.style.setProperty('--rwp-boot-image-size', size + 'px');
+            boot.setAttribute('data-image-animation', /^(pulse|float|spin|none)$/.test(s.image_animation) ? s.image_animation : 'pulse');
+          } else if (img) {
+            img.parentNode.removeChild(img);
+          }
+          var css = document.getElementById('rwp-preloader-css');
+          if (s.custom_css) {
+            if (!css) { css = document.createElement('style'); css.id = 'rwp-preloader-css'; document.head.appendChild(css); }
+            css.textContent = String(s.custom_css);
+          } else if (css) {
+            css.parentNode.removeChild(css);
+          }
+        };
+        window.__rwpApplyPreloader(document.getElementById('rwp-boot'));
+      })();
+    </script>
     <script>
       // The first stretch of the bar: a slow creep towards a third while the bundle downloads. Set one
       // frame after the first paint so it runs as a transition — on the compositor, unaffected by the

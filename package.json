@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:universal": "vite --mode universal",
     "start": "npm run build && node server.mjs",
     "start:hono": "npm run build && tsx src/server/adapters/node.ts",
     "build": "vite build && npm run build:api",

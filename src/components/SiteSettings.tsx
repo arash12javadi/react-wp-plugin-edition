@@ -4,6 +4,8 @@ import FloatingLoginPanel from './settings/FloatingLoginPanel';
 import RolesPanel from './settings/RolesPanel';
 import TranslationsPanel from './settings/TranslationsPanel';
 import BackupPanel from './settings/BackupPanel';
+import EmailsPanel from './settings/EmailsPanel';
+import PreloaderPanel from './settings/PreloaderPanel';
 import ResetSitePanel from './settings/ResetSitePanel';
 import IntegrationsHub from './settings/IntegrationsHub';
 import SecurityPanel, { isSecurityTab } from './settings/SecurityPanel';
@@ -14,8 +16,10 @@ import styles from './SiteSettings.module.css';
 const descriptions: Record<string, [string, string]> = {
   site: ['Site', 'The site title, tagline, logo, icon, front page, and the profile and dashboard pages for signed-in people.'],
   accounts: ['Accounts', 'Who can register and what they become, the sign-in pages, where signing in and out leads, and the admin toolbar.'],
+  emails: ['Emails', 'The registration confirmation, password reset and new-user emails: who sends them, what they say and where their links lead.'],
   'floating-login': ['Floating Login', 'A button fixed to a corner of every public page that opens a Log in / Register / Forgot password dialog.'],
   general: ['General', 'What the public site shows, whose media each role sees, excerpts, and menu profile links.'],
+  'loading-screen': ['Loading Screen', 'What visitors see while the site starts: the animation, your own image or none, its colours and text.'],
   uploads: ['Uploads', 'File size and image dimension rules, and how much storage each role or person may use.'],
   seo: ['SEO', 'Meta keywords in the page editor, and tracking scripts such as Google Tag Manager.'],
   integrations: ['Integrations', 'Connections between this site and the services it works with. GitHub is connected here; the other cards say where their settings live today.'],
@@ -43,6 +47,8 @@ export default function SiteSettings({ tab, onBrandingChange }: { tab: string; o
       </div>
 
       {tab === 'accounts' ? <AccountsPanel />
+        : tab === 'emails' ? <EmailsPanel />
+        : tab === 'loading-screen' ? <PreloaderPanel />
         : tab === 'floating-login' ? <FloatingLoginPanel />
         : tab === 'roles' ? <RolesPanel />
         : tab === 'translations' ? <TranslationsPanel />

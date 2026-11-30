@@ -1195,6 +1195,17 @@ grant execute on function public.rwp_install_default_content(text, jsonb, boolea
 -- to auth.users accounts, which a backup cannot recreate (it never contains passwords).
 -- Accounts are matched by email on restore instead.
 
+-- Which tables a backup leaves out, by name, so a plugin's credential table is left out without core
+-- naming the plugin: profiles (rebuilt from `users`), system_settings (Settings → Integrations: the
+-- GitHub token, AI and media keys, mail and payment credentials) and every table whose name says it holds
+-- a secret, a credential, a token or a vault. A backup file is downloaded, emailed and kept in folders;
+-- a credential inside one is a leak with a long tail. They are re-entered by hand after a restore, and a
+-- restore leaves the target's own rows in these tables untouched.
+create or replace function public.rwp_backup_skips(p_table text)
+returns boolean language sql immutable set search_path = public as $$
+  select p_table in ('profiles', 'system_settings') or p_table ~ '(secret|credential|token|vault)';
+$$;
+
 create or replace function public.rwp_backup_export()
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
@@ -1215,7 +1226,7 @@ begin
     select c.relname
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind = 'r'
-      and c.relname not in ('profiles', 'rwp_security_secrets', 'chat_secrets')
+      and not public.rwp_backup_skips(c.relname)
     order by c.relname
   loop
     execute format('select coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) from public.%I t', table_row.relname)
@@ -1267,6 +1278,10 @@ declare
   warnings jsonb := '[]'::jsonb;
   unmatched jsonb;
   installed_value text;
+  blocking text[];
+  kept jsonb := '{}'::jsonb;
+  kept_row jsonb;
+  kept_lost bigint := 0;
 begin
   if not public.user_has_cap('manage_options') then
     raise exception 'Only administrators can restore a backup. It needs the manage_options capability, and your role does not have it.'
@@ -1325,7 +1340,7 @@ begin
     select c.relname::text
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
     where n.nspname = 'public' and c.relkind = 'r'
-      and c.relname not in ('profiles', 'rwp_security_secrets', 'chat_secrets')
+      and not public.rwp_backup_skips(c.relname)
   );
   while cardinality(pending) > 0 loop
     ready := array(
@@ -1348,9 +1363,14 @@ begin
     pending := array(select unnest(pending) except select unnest(ready));
   end loop;
 
+  if exists (select 1 from jsonb_object_keys(backup_tables) key where key <> 'profiles' and public.rwp_backup_skips(key)) then
+    warnings := warnings || jsonb_build_array(
+      'The backup holds saved credentials (Settings → Integrations and similar). They were not restored: this site keeps its own. Re-enter any that are missing.');
+  end if;
+
   for table_name in
     select key from jsonb_object_keys(backup_tables) key
-    where key <> 'profiles' and not (key = any(ordered))
+    where key <> 'profiles' and not public.rwp_backup_skips(key) and not (key = any(ordered))
   loop
     warnings := warnings || jsonb_build_array(format(
       'The backup has a table "%s" that this database does not have, so it was skipped. Install the plugin that owns it (or re-run supabase/schema.sql) and restore again to include it.',
@@ -1359,7 +1379,25 @@ begin
 
   select option_value into installed_value from public.options where option_name = 'installed';
 
-  execute 'truncate table ' || (select string_agg(format('public.%I', t), ', ') from unnest(ordered) t) || ' restart identity';
+  -- A table the backup leaves out may still point at a table it restores (the marketplace's source tokens
+  -- point at rwp_plugins). TRUNCATE refuses to empty a referenced table alone, so such a table is emptied
+  -- with it, after its rows are set aside, and they are put back once the restore is done — the target's
+  -- credentials survive the restore, minus any whose row no longer exists.
+  blocking := array(
+    select distinct src_class.relname::text
+    from pg_constraint con
+    join pg_class src_class on src_class.oid = con.conrelid join pg_namespace sn on sn.oid = src_class.relnamespace
+    join pg_class ref_class on ref_class.oid = con.confrelid join pg_namespace rn on rn.oid = ref_class.relnamespace
+    where con.contype = 'f' and sn.nspname = 'public' and rn.nspname = 'public'
+      and src_class.relname <> 'profiles' and public.rwp_backup_skips(src_class.relname)
+      and ref_class.relname::text = any(ordered)
+  );
+  foreach table_name in array blocking loop
+    execute format('select coalesce(jsonb_agg(to_jsonb(t)), ''[]''::jsonb) from public.%I t', table_name) into table_rows;
+    kept := kept || jsonb_build_object(table_name, table_rows);
+  end loop;
+
+  execute 'truncate table ' || (select string_agg(format('public.%I', t), ', ') from unnest(ordered || blocking) t) || ' restart identity';
 
   foreach table_name in array ordered loop
     table_rows := backup_tables -> table_name;
@@ -1431,6 +1469,30 @@ begin
     end loop;
   end loop;
 
+  -- The rows set aside above, back where they were. One at a time, so a row whose parent is gone is the
+  -- only one lost.
+  foreach table_name in array blocking loop
+    select string_agg(format('%I', a.attname), ', ' order by a.attnum) into column_list
+    from pg_attribute a
+    where a.attrelid = format('public.%I', table_name)::regclass and a.attnum > 0 and not a.attisdropped and a.attgenerated = '';
+    execute format('alter table public.%I disable trigger user', table_name);
+    for kept_row in select value from jsonb_array_elements(kept -> table_name) loop
+      begin
+        execute format(
+          'insert into public.%1$I (%2$s) overriding system value select %2$s from jsonb_populate_record(null::public.%1$I, $1)',
+          table_name, column_list)
+        using kept_row;
+      exception when foreign_key_violation then
+        kept_lost := kept_lost + 1;
+      end;
+    end loop;
+    execute format('alter table public.%I enable trigger user', table_name);
+  end loop;
+  if kept_lost > 0 then
+    warnings := warnings || jsonb_build_array(format(
+      '%s saved credential row(s) of this site belonged to items that are not in the backup, so they were removed with them.', kept_lost));
+  end if;
+
   -- The installed flag describes this database, not the one the backup came from.
   if installed_value is not null then
     insert into public.options (option_name, option_value) values ('installed', installed_value)
@@ -1448,10 +1510,165 @@ $$;
 
 -- New public functions are executable by anon by default; both check manage_options
 -- themselves, but anon has no reason to reach them at all.
+revoke execute on function public.rwp_backup_skips(text) from public, anon;
 revoke execute on function public.rwp_backup_export() from public, anon;
 revoke execute on function public.rwp_backup_import(jsonb) from public, anon;
 grant execute on function public.rwp_backup_export() to authenticated;
 grant execute on function public.rwp_backup_import(jsonb) to authenticated;
+
+-- Puts back the data file a plugin's "Delete data" (Plugins → Uninstall) downloaded first
+-- (`exportPluginData` in server/pluginSchema.mjs, format react-wp-plugin-backup). Only the tables in the
+-- file are replaced, and its option rows written; the rest of the site is not touched. Reinstall and
+-- activate the plugin first, so its tables exist. Credential tables are left out, as in a site backup.
+-- A user reference whose account no longer exists is cleared, or the row skipped when it cannot be empty.
+create or replace function public.rwp_restore_plugin_data(p_backup jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare
+  backup_tables jsonb := p_backup -> 'tables';
+  pending text[];
+  ready text[];
+  ordered text[] := '{}';
+  table_name text;
+  table_rows jsonb;
+  column_list text;
+  fk record;
+  identity_col record;
+  inserted bigint;
+  dropped bigint;
+  counts jsonb := '{}'::jsonb;
+  warnings jsonb := '[]'::jsonb;
+  option_row jsonb;
+  options_written integer := 0;
+begin
+  if not public.user_has_cap('manage_options') then
+    raise exception 'Only administrators can restore plugin data. It needs the manage_options capability, and your role does not have it.'
+      using errcode = '42501';
+  end if;
+  if p_backup ->> 'format' is distinct from 'react-wp-plugin-backup' then
+    raise exception 'This file is not a plugin data backup (its "format" field is missing or wrong).';
+  end if;
+  if coalesce((p_backup ->> 'version')::int, 0) <> 1 then
+    raise exception 'This plugin data backup uses format version %, but this site only understands version 1.', coalesce(p_backup ->> 'version', 'none');
+  end if;
+  if jsonb_typeof(backup_tables) is distinct from 'object' then
+    raise exception 'The file has no "tables" object, so there is nothing to restore.';
+  end if;
+
+  -- The file's tables that exist here and that a backup may restore.
+  pending := array(
+    select key from jsonb_object_keys(backup_tables) key
+    where not public.rwp_backup_skips(key)
+      and exists (select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+                  where n.nspname = 'public' and c.relkind = 'r' and c.relname = key)
+  );
+  for table_name in
+    select key from jsonb_object_keys(backup_tables) key where not (key = any(pending))
+  loop
+    warnings := warnings || jsonb_build_array(case
+      when public.rwp_backup_skips(table_name) then format('"%s" holds credentials and is never restored from a file.', table_name)
+      else format('The table "%s" does not exist on this site. Install and activate %s first, then restore again.', table_name, coalesce(p_backup #>> '{plugin,name}', 'the plugin'))
+    end);
+  end loop;
+
+  -- A table goes after the tables (of this file) its foreign keys point to.
+  while cardinality(pending) > 0 loop
+    ready := array(
+      select t from unnest(pending) t
+      where not exists (
+        select 1 from pg_constraint con
+        join pg_class ref_class on ref_class.oid = con.confrelid
+        join pg_namespace ref_ns on ref_ns.oid = ref_class.relnamespace
+        where con.contype = 'f' and con.conrelid = format('public.%I', t)::regclass and con.confrelid <> con.conrelid
+          and ref_ns.nspname = 'public' and ref_class.relname = any(pending)
+      )
+    );
+    if cardinality(ready) = 0 then
+      raise exception 'These tables reference each other in a cycle, so no restore order exists: %', array_to_string(pending, ', ');
+    end if;
+    ordered := ordered || ready;
+    pending := array(select unnest(pending) except select unnest(ready));
+  end loop;
+
+  if cardinality(ordered) > 0 then
+    begin
+      execute 'truncate table ' || (select string_agg(format('public.%I', t), ', ') from unnest(ordered) t) || ' restart identity';
+    exception when feature_not_supported or foreign_key_violation then
+      raise exception 'Another table points at this plugin''s data, so it cannot be replaced on its own: %', sqlerrm;
+    end;
+  end if;
+
+  foreach table_name in array ordered loop
+    table_rows := backup_tables -> table_name;
+    counts := counts || jsonb_build_object(table_name, 0);
+    continue when jsonb_typeof(table_rows) <> 'array' or jsonb_array_length(table_rows) = 0;
+
+    -- Accounts are this site's own: a reference to one that is gone is cleared, or its row skipped.
+    for fk in
+      select a.attname::text as col, a.attnotnull as required, con.confrelid::regclass::text as target
+      from pg_constraint con
+      join pg_attribute a on a.attrelid = con.conrelid and a.attnum = con.conkey[1]
+      where con.contype = 'f' and con.conrelid = format('public.%I', table_name)::regclass
+        and con.confrelid in ('public.profiles'::regclass, 'auth.users'::regclass) and cardinality(con.conkey) = 1
+    loop
+      execute format(
+        'select coalesce(jsonb_agg(case when r ? %1$L and r ->> %1$L is not null and not exists (select 1 from %2$s x where x.id::text = r ->> %1$L) '
+        || 'then r || jsonb_build_object(%1$L, null) else r end), ''[]''::jsonb) from jsonb_array_elements($1) r',
+        fk.col, fk.target)
+      into table_rows using table_rows;
+      if fk.required then
+        select count(*) into dropped from jsonb_array_elements(table_rows) r where r -> fk.col = 'null'::jsonb;
+        if dropped > 0 then
+          select coalesce(jsonb_agg(r), '[]'::jsonb) into table_rows from jsonb_array_elements(table_rows) r where r -> fk.col is distinct from 'null'::jsonb;
+          warnings := warnings || jsonb_build_array(format('%s row(s) of %s were skipped because their accounts no longer exist.', dropped, table_name));
+        end if;
+      end if;
+    end loop;
+    continue when jsonb_array_length(table_rows) = 0;
+
+    select string_agg(format('%I', a.attname), ', ' order by a.attnum) into column_list
+    from pg_attribute a
+    where a.attrelid = format('public.%I', table_name)::regclass
+      and a.attnum > 0 and not a.attisdropped and a.attgenerated = '' and (table_rows -> 0) ? a.attname;
+    continue when column_list is null;
+
+    execute format('alter table public.%I disable trigger user', table_name);
+    begin
+      execute format(
+        'insert into public.%1$I (%2$s) overriding system value select %2$s from jsonb_populate_recordset(null::public.%1$I, $1)',
+        table_name, column_list)
+      using table_rows;
+      get diagnostics inserted = row_count;
+    exception when others then
+      raise exception 'Restoring table "%" failed: %', table_name, sqlerrm using errcode = sqlstate;
+    end;
+    execute format('alter table public.%I enable trigger user', table_name);
+    counts := counts || jsonb_build_object(table_name, inserted);
+
+    for identity_col in
+      select a.attname::text as col, pg_get_serial_sequence(format('public.%I', table_name), a.attname) as seq
+      from pg_attribute a
+      where a.attrelid = format('public.%I', table_name)::regclass and a.attnum > 0 and not a.attisdropped
+        and pg_get_serial_sequence(format('public.%I', table_name), a.attname) is not null
+    loop
+      execute format('select setval(%L, coalesce((select max(%I) from public.%I), 0) + 1, false)', identity_col.seq, identity_col.col, table_name);
+    end loop;
+  end loop;
+
+  -- The plugin's settings. `installed` and the site's own options are never in such a file, and are refused if they are.
+  for option_row in select value from jsonb_array_elements(coalesce(p_backup -> 'options', '[]'::jsonb)) loop
+    continue when coalesce(option_row ->> 'option_name', '') in ('', 'installed', 'site_title', 'admin_email', 'rwp_active_plugins');
+    insert into public.options (option_name, option_value) values (option_row ->> 'option_name', option_row ->> 'option_value')
+    on conflict (option_name) do update set option_value = excluded.option_value;
+    options_written := options_written + 1;
+  end loop;
+
+  return jsonb_build_object('counts', counts, 'warnings', warnings, 'options', options_written,
+    'plugin', coalesce(p_backup -> 'plugin', '{}'::jsonb));
+end;
+$$;
+
+revoke execute on function public.rwp_restore_plugin_data(jsonb) from public, anon;
+grant execute on function public.rwp_restore_plugin_data(jsonb) to authenticated;
 
 -- Optional profile details (Admin Ã¢â€ â€™ Profile Ã¢â€ â€™ More about you) --------------------------------------
 --

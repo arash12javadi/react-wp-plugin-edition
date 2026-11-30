@@ -76,7 +76,7 @@ async function authorizeSettingsManager(token: string): Promise<{ ok: boolean; s
  * "every card is unconfigured". The shared module answers that case with the sentence naming the
  * variable to set instead.
  */
-async function integrationAccess(): Promise<{
+export async function integrationAccess(): Promise<{
   config: Record<string, unknown>;
   env: Record<string, string | undefined>;
   readSetting?: (key: string) => Promise<unknown>;

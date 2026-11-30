@@ -27,6 +27,9 @@ import { centralConfigFrom, centralPlatformConfig, handleCentralUpdateRequest } 
 import { platformInstallHandler } from './server/platformInstaller.mjs';
 import { handleSecurityRequest } from './server/securityRoutes.mjs';
 import { handleIntegrationsRequest, ownsIntegrationPath } from './server/integrationsRoutes.mjs';
+import { handleAccountEmailRequest, ownsAccountEmailPath } from './server/accountEmails.mjs';
+import { requireClearance } from './server/middleware/antiBot.mjs';
+import { clientAddress } from './server/middleware/rateLimiter.mjs';
 import { assistAuthMessages, handleAiAssistRequest, ownsAiAssistPath } from './server/aiAssist.mjs';
 import { buildRobots, buildSitemap, purgeSitemap } from './server/sitemap.mjs';
 import { configureSecuritySettings, refreshSecuritySettings, securitySettings } from './server/middleware/securitySettings.mjs';
@@ -628,6 +631,30 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
+    // Settings → Emails: account emails the site sends itself (registration confirmation, password reset),
+    // their readiness and a test send. Shared with the Hono app (`src/server/accountEmails.ts`).
+    if (ownsAccountEmailPath(url.pathname)) {
+      const siteConfig = await currentConfig();
+      const file = await readConfig();
+      const result = await handleAccountEmailRequest({
+        method: request.method,
+        pathname: url.pathname,
+        headers: request.headers,
+        body: request.method === 'POST' ? await readBody(request).catch(() => ({})) : {},
+        config: { ...siteConfig, dbType: file?.dbType || siteConfig?.dbType, databaseUrl: file?.databaseUrl },
+        env: process.env,
+        authorize: (token) => authorizeSettingsManager(siteConfig?.supabaseUrl, siteConfig?.supabasePublishableKey, token),
+        guard: (form, ticket) => requireClearance(request, form, securitySettings(), ticket),
+        clientKey: createHmac('sha256', 'rwp-account-emails').update(String(clientAddress(request))).digest('hex').slice(0, 24),
+      });
+      if (!result) {
+        json(request, response, 405, { success: false, ok: false, error: `That method is not supported at ${url.pathname}.` });
+        return;
+      }
+      json(request, response, result.status, result.body, result.headers || {});
+      return;
+    }
+
     // Settings → Integrations → GitHub & Vercel: the client's own repository and Vercel project, deployment
     // status, and Git-based core updates. Shared with the Hono app (`src/server/deployment.ts`). Every route
     // needs the platform owner, and nothing here talks to react-wp.com.
@@ -1100,7 +1127,7 @@ const server = http.createServer(async (request, response) => {
     // self-hosted-Postgres paths need. Both answer JSON on every path, never the SPA fallback.
     if (url.pathname === '/api/install/check' && request.method === 'GET') {
       const config = await readConfig();
-      json(request, response, 200, { installed: config?.installed === true, dbType: config?.dbType || 'supabase' });
+      json(request, response, 200, { installed: config?.installed === true, dbType: config?.dbType || 'supabase', engine: 'classic' });
       return;
     }
     if ((url.pathname === '/api/install/test-db' || url.pathname === '/api/install/check') && request.method === 'POST') {

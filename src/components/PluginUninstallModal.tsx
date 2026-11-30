@@ -17,7 +17,7 @@ const choices: Array<{ id: Choice; label: string; detail: string; danger: boolea
   {
     id: 'backup-wipe',
     label: 'Download a backup, then wipe the data',
-    detail: 'Saves the JSON file first and only drops the tables if that succeeded. The backup file is the only copy afterwards, so keep it somewhere safe.',
+    detail: 'Saves the JSON file first and only drops the tables if that succeeded. The backup file is the only copy afterwards, so keep it somewhere safe. Settings → Backup → Import puts it back once the plugin is installed again.',
     danger: true,
   },
   {
@@ -99,7 +99,7 @@ export default function PluginUninstallModal({ plugin, onDeactivate, onClose, on
       const parts = [`${plugin.name} was uninstalled.`];
       if (result.backup) {
         const rows = Object.values(result.backup.tables).reduce((sum, list) => sum + list.length, 0);
-        parts.push(`A backup of ${rows} row${rows === 1 ? '' : 's'} was downloaded.`);
+        parts.push(`A backup of ${rows} row${rows === 1 ? '' : 's'} was downloaded. To put it back later, install and activate the plugin again, then open it under Settings → Backup → Import.`);
       }
       if (result.media?.attempted) {
         parts.push(`${result.media.deleted} file${result.media.deleted === 1 ? '' : 's'} deleted from Cloudinary under ${result.media.prefixes?.join(', ')}.`);

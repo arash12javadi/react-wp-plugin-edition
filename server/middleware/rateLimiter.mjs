@@ -199,6 +199,8 @@ export function rateLimitTier(pathname, method) {
   if (pathname.startsWith('/api/security/')) return 'auth';
   if (pathname === '/api/imagekit-auth' || pathname === '/api/media-delete') return 'auth';
   if (pathname === '/api/plugin-files/delete') return 'auth';
+  // The public account-email routes send mail to an address a stranger types: strict, like a sign-in.
+  if (pathname === '/api/account/register' || pathname === '/api/account/lost-password') return 'auth';
   // A plugin route that takes a write is worth the strict tier; its reads are ordinary traffic.
   if (pathname.startsWith('/api/plugins/') && method !== 'GET') return 'api';
   return 'api';

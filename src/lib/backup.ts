@@ -21,7 +21,10 @@ export interface BackupUser {
 }
 
 export interface BackupData {
-  format: 'react-wp-backup';
+  /** A whole site, or the data of one plugin (downloaded by Plugins → Uninstall → Delete data). */
+  format: 'react-wp-backup' | 'react-wp-plugin-backup';
+  plugin?: { id?: string; name?: string; version?: string };
+  options?: Array<{ option_name: string; option_value: string }>;
   version: number;
   created_at: string;
   site?: { title?: string; origin?: string };
@@ -54,6 +57,11 @@ const MEDIA_SETTING_KEYS = ['cloudinary_cloud_name', 'cloudinary_upload_preset',
 
 const explainRpcError = (error: unknown, action: 'export' | 'restore'): string => {
   const { code, message = '' } = (error || {}) as { code?: string; message?: string };
+  // The universal engine (PostgreSQL, MySQL, SQLite, Turso) has no database functions to call.
+  if (/Supabase-specific database function/i.test(message)) {
+    return 'Settings → Backup needs a Supabase database. This site uses another database: back it up with the tools of that database '
+      + '(pg_dump for PostgreSQL, mysqldump for MySQL, a copy of the .db file for SQLite, turso db shell for Turso), together with the media folder.';
+  }
   if (code === 'PGRST202' || /could not find the function/i.test(message)) {
     return `The backup functions are not in the database yet. Run ${MIGRATION} in the Supabase SQL Editor, then try again.`;
   }
@@ -181,9 +189,10 @@ export async function readBackupFile(file: File): Promise<LoadedBackup> {
   } catch {
     throw new Error(`"${file.name}" is neither a ZIP nor a JSON file. Choose the .zip file downloaded from Settings → Backup.`);
   }
-  if (data?.format !== 'react-wp-backup') {
+  if (data?.format !== 'react-wp-backup' && data?.format !== 'react-wp-plugin-backup') {
     throw new Error(`"${file.name}" is not a React-WP backup: its "format" field is ${data?.format ? `"${data.format}"` : 'missing'}.`);
   }
+  if (!Array.isArray(data.users)) data.users = [];
   if (data.version !== 1) {
     throw new Error(`This backup uses format version ${data.version}, but this site only understands version 1. Update this site to the version that made the backup.`);
   }
@@ -213,7 +222,17 @@ export async function mediaUploadReadiness(loaded: LoadedBackup) {
   return { providers: [...providers], missing };
 }
 
+/** True for the data file of one plugin, which replaces only that plugin's tables and settings. */
+export const isPluginDataBackup = (data: BackupData) => data.format === 'react-wp-plugin-backup';
+
 export async function restoreBackup(loaded: LoadedBackup, reuploadMedia: boolean, onProgress: Progress): Promise<RestoreReport> {
+  if (isPluginDataBackup(loaded.data)) {
+    onProgress(`Restoring the data of ${loaded.data.plugin?.name || 'the plugin'}…`);
+    const { data: result, error } = await client.rpc('rwp_restore_plugin_data', { p_backup: loaded.data });
+    if (error) throw new Error(explainRpcError(error, 'restore'));
+    const report = result as { counts: Record<string, number>; warnings: string[] };
+    return { counts: report.counts || {}, warnings: report.warnings || [], users_matched: 0, users_unmatched: 0, mediaUploaded: 0 };
+  }
   // Work on a copy: a failed upload must leave the loaded backup intact for another attempt.
   const data = structuredClone(loaded.data);
   let uploaded = 0;
@@ -229,7 +248,9 @@ export async function restoreBackup(loaded: LoadedBackup, reuploadMedia: boolean
     for (const [index, entry] of data.media_files.entries()) {
       const row = rows.get(entry.media_id);
       const bytes = loaded.files[entry.path];
-      if (!row || !bytes) continue;
+      // Only Cloudinary and ImageKit files can be uploaded from the browser. A file kept on the server's disk or in S3
+      // keeps its address, as an external link does.
+      if (!row || !bytes || (row.provider !== 'cloudinary' && row.provider !== 'imagekit')) continue;
       const provider = row.provider === 'imagekit' ? 'ImageKit' : 'Cloudinary';
       const name = entry.path.split('/').pop()!.slice(entry.media_id.length + 1);
       onProgress(`Uploading media ${index + 1} of ${data.media_files.length} to ${provider}…`);
@@ -295,7 +316,7 @@ export const summarizeBackup = (data: BackupData) => {
     .sort((a, b) => b[1] - a[1]);
   const count = (table: string) => data.tables[table]?.length ?? 0;
   return {
-    title: data.site?.title || optionValue(data, 'site_title') || 'Untitled site',
+    title: isPluginDataBackup(data) ? `${data.plugin?.name || data.plugin?.id || 'Plugin'} data` : data.site?.title || optionValue(data, 'site_title') || 'Untitled site',
     origin: data.site?.origin || '',
     createdAt: data.created_at,
     counts,

@@ -71,8 +71,12 @@ const coreNavigation: AdminNavItem[] = [
     submenu: [
       { id: 'site', label: 'Site', icon: '🌐' },
       { id: 'accounts', label: 'Accounts', icon: '🔐' },
+      // Account emails: who sends them, their wording and where their links lead.
+      { id: 'emails', label: 'Emails', icon: '✉️' },
       { id: 'floating-login', label: 'Floating Login', icon: '🔑' },
       { id: 'general', label: 'General', icon: '🎛️' },
+      // What visitors see while the site starts (src/lib/preloader.js).
+      { id: 'loading-screen', label: 'Loading Screen', icon: '⏳' },
       { id: 'uploads', label: 'Uploads', icon: '📤' },
       { id: 'seo', label: 'SEO', icon: '🔍' },
       // Services this site talks to — GitHub today, the rest describing themselves until they are wired up.

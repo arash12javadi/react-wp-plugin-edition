@@ -13,6 +13,7 @@ import { loadCapabilityGrants } from './lib/capabilityGrants';
 import { installDefaultContent } from './lib/defaultContent';
 import { pageViewLink } from './lib/contentBulk';
 import { accountPageByPath, accountTarget, signOutAndRedirect, type AccountPageKey } from './lib/account';
+import { syncPreloader } from './lib/preloaderClient';
 import { startSessionGovernor } from './lib/session';
 import { useCurrentProfile } from './lib/profiles';
 import { defaultActivePluginIds, fetchPluginLicenseReport, isCommercialPlugin } from './lib/pluginLicense';
@@ -38,6 +39,7 @@ import styles from './Dashboard.module.css';
 
 // Admin screens and the Setup Wizard are separate chunks: a visitor reading the public site never downloads them.
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
+const AuthConfirm = lazy(() => import('./components/auth/AuthConfirm'));
 const AdminLayout = lazy(() => import('./components/AdminLayout'));
 const AdminErrorBoundary = lazy(() => import('./components/AdminErrorBoundary'));
 const SiteSettings = lazy(() => import('./components/SiteSettings'));
@@ -638,6 +640,8 @@ export default function App() {
       // first render, but no longer in front of the theme and routing reads, which do not need it.
       const translations = initDatabaseTranslations().catch(() => undefined);
 
+      // Settings → Loading Screen: refresh this browser's copy for the next first paint. Not awaited.
+      syncPreloader();
       const settings = await appSettings;
       const path = window.location.pathname;
       // A reset-password link whose address is missing from Supabase's Redirect URLs lands on the
@@ -648,7 +652,8 @@ export default function App() {
         window.location.replace('/lost-password');
       }
       client.auth.onAuthStateChange((event) => {
-        if (event === 'PASSWORD_RECOVERY' && window.location.pathname !== '/lost-password') window.location.href = '/lost-password';
+        // /auth/confirm moves on by itself, to the reset page chosen under Settings → Emails.
+        if (event === 'PASSWORD_RECOVERY' && window.location.pathname !== '/lost-password' && window.location.pathname !== '/auth/confirm') window.location.href = '/lost-password';
       });
       // The dashboard sets its own title and icon once branding loads, so it does not read the public
       // routing first — that put two round trips in front of the admin for nothing.
@@ -801,6 +806,11 @@ export default function App() {
   }
 
   const pathname = window.location.pathname.replace(/^\/+|\/+$/g, '');
+
+  // The links in the account emails the site sends itself (Settings → Emails) verify here, then move on.
+  if (pathname === 'auth/confirm') {
+    return <Suspense fallback={<BootSplash />}><AuthConfirm /></Suspense>;
+  }
 
   // /login, /register, /lost-password, /profile and /dashboard show what Settings chose for them,
   // so every link on the site keeps working whichever page (or plugin screen) that is.

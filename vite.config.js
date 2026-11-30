@@ -3,6 +3,7 @@ import { defineConfig } from 'vite'
 import { publicConfig } from './server/config.mjs'
 import { resolveSiteConfig } from './server/autoSetup.mjs'
 import { resolveEdition } from './src/lib/pluginEdition.js'
+import { preloaderScriptTag } from './src/lib/preloader.js'
 import { generateScopedName } from './vite.cssModules.mjs'
 import { apiPort, devApiServer } from './vite.devApi.mjs'
 
@@ -28,7 +29,14 @@ const apiOrigin = `http://localhost:${apiPort()}`
  * `data/react-wp-config.json` with `.env.local` filling what the file does not carry, exactly as the
  * server and the injected client config do.
  */
-const devApiEntry = (config) => (config.dbType && config.dbType !== 'supabase'
+/**
+ * `npm run dev:universal` (`vite --mode universal`) or `RWP_DEV_API_ENGINE=universal`: the universal engine even before the
+ * site is installed, so the Setup Wizard can install PostgreSQL, MySQL, SQLite or Turso from `npm run dev`.
+ */
+const universalDevRequested = process.env.RWP_DEV_API_ENGINE === 'universal'
+  || process.argv.some((argument, index, all) => argument === '--mode=universal' || (argument === '--mode' && all[index + 1] === 'universal'))
+
+const devApiEntry = (config) => (universalDevRequested || (config.dbType && config.dbType !== 'supabase')
   ? 'src/server/adapters/node.ts'
   : 'server.mjs')
 
@@ -39,6 +47,31 @@ const devApiEntry = (config) => (config.dbType && config.dbType !== 'supabase'
  * async config factory: the rest of this file is plain data, and the site's answer is not.
  */
 const siteConfig = await resolveSiteConfig()
+
+/**
+ * The saved loading screen (`rwp_preloader`, readable by anyone) as a script tag, or '' when it cannot be
+ * read quickly. A build never fails or waits long for it: four seconds, then the defaults. Remembered for a
+ * minute, because `npm run dev` transforms index.html on every page load.
+ */
+let preloaderMemo = { at: 0, tag: '' }
+const buildTimePreloader = async (config) => {
+  if (!config || config.dbType !== 'supabase' || !config.supabaseUrl || !config.supabasePublishableKey) return ''
+  if (Date.now() - preloaderMemo.at < 60_000) return preloaderMemo.tag
+  let tag = ''
+  try {
+    const key = config.supabasePublishableKey
+    const response = await fetch(`${String(config.supabaseUrl).replace(/\/+$/, '')}/rest/v1/options?select=option_value&option_name=eq.rwp_preloader`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(4000),
+    })
+    const rows = response.ok ? await response.json() : []
+    if (Array.isArray(rows) && rows[0]?.option_value) tag = preloaderScriptTag(rows[0].option_value, '__RWP_PRELOADER_BUILD__')
+  } catch {
+    tag = ''
+  }
+  preloaderMemo = { at: Date.now(), tag }
+  return tag
+}
 
 /**
  * Database, auth and storage drivers that only ever run on a Node/edge server. The adapters under
@@ -154,10 +187,15 @@ export default defineConfig({
         // through `.env.local` would otherwise be told `installed: false` while the API server next to it
         // (which does load it) answered as an installed site.
         const config = publicConfig(await resolveSiteConfig())
-        return html.replace(
+        const withConfig = html.replace(
           'window.__REACT_WP_CONFIG__=null;',
           `window.__REACT_WP_CONFIG__=${JSON.stringify(config)};`,
         )
+        // Settings → Loading Screen, baked in for hosts that serve dist/index.html as it is (Vercel): the
+        // overlay script in index.html falls back to it on a browser's very first visit. A server that renders
+        // the page (`server.mjs`) writes the live value over it; the app refreshes each browser's copy.
+        const preloader = await buildTimePreloader(config)
+        return preloader ? withConfig.replace('</head>', () => `  ${preloader}\n  </head>`) : withConfig
       },
     },
     // The API server itself, so `npm run dev` is enough on its own. Which one is the site's choice —

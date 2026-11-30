@@ -50,6 +50,9 @@ export const PLUGIN_INTEGRATION_KEYS = Object.freeze({
   // Refund and licence notices to the shop's buyers (20261127). Read only through core `sendPluginMail`, server-side: the plugin
   // never returns these rows, and its admin screens never show them.
   'rwp-developers': Object.freeze([DEVELOPERS_EMAIL_CONFIG_KEY, EMAIL_CONFIG_KEY]),
+  // Licence keys, renewal reminders and refund notices (20261130): the site's own email settings, read only through core
+  // `resolveMailConfig` server-side; the older SMTP_* variables remain its fallback (plugins/rwp-plugin-marketplace/server/notify.mjs).
+  'rwp-plugin-marketplace': Object.freeze([EMAIL_CONFIG_KEY]),
 });
 
 /** The rows `pluginId` declared, or none. Never the whole table. */

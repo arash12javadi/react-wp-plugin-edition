@@ -1,0 +1,50 @@
+/* Settings → Loading Screen (PreloaderPanel.tsx). */
+.styles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 8px;
+}
+
+.style,
+.styleActive {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.styleActive {
+  border-color: #4f46e5;
+  background: #eef2ff;
+}
+
+.colour {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.colour input[type="color"] {
+  width: 56px;
+  height: 34px;
+  padding: 2px;
+}
+
+/*
+ * The preview draws the real loading screen, which is `position: fixed` over the whole window. A transformed
+ * box becomes the containing block of fixed descendants, so the screen fills this box instead.
+ */
+.preview {
+  position: relative;
+  height: 340px;
+  overflow: hidden;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  transform: translateZ(0);
+}

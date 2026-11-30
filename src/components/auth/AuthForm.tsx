@@ -7,6 +7,9 @@ import { openGovernedSession } from '../../lib/session';
 import { CaptchaNotice, useHumanCheck } from '../security/HumanCheck';
 import { rwp } from '../../lib/rwp';
 import { fireUserLogin, fireUserRegister } from '../../lib/rwp-api/userEvents';
+import {
+  accountNotice, loadAccountEmailSettings, registerThroughSite, requestResetThroughSite, supabaseRedirects,
+} from '../../lib/accountEmailsClient';
 import styles from '../AuthPage.module.css';
 
 export type AuthMode = 'login' | 'register' | 'lost_password';
@@ -104,7 +107,7 @@ export default function AuthForm({
       const supabase = client;
       // Before anything is sent to Supabase: a form that failed the human check must not also
       // count against the account's sign-in attempts.
-      await human.verify();
+      const ticket = await human.verify();
       if (mode === 'login') {
         const { data, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
         if (signInError || !data.session) throw new Error(signInError?.message || 'Unable to sign in.');
@@ -128,20 +131,46 @@ export default function AuthForm({
           setNotice('Your password has been changed.');
           return;
         }
-        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-          redirectTo: `${window.location.origin}/lost-password`,
-        });
+        // Settings → Emails: the site's own reset email when it sends them, Supabase's otherwise.
+        const sentBySite = await requestResetThroughSite(email, ticket);
+        if (sentBySite !== null) {
+          setNotice(sentBySite);
+          return;
+        }
+        const [accountEmails, redirects] = await Promise.all([loadAccountEmailSettings(), supabaseRedirects()]);
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: redirects.reset });
         if (resetError) throw new Error(resetError.message);
-        setNotice(`If an account exists for ${email}, a link to choose a new password is on its way. It opens this page.`);
+        setNotice(accountNotice(accountEmails.reset_notice, email));
         return;
       }
 
+      const name = displayName.trim() || email.split('@')[0];
+      const viaSite = await registerThroughSite({ email, password, displayName: name, ticket });
+      if (viaSite) {
+        if (viaSite.user) fireUserRegister({ id: viaSite.user.id, email: viaSite.user.email } as Parameters<typeof fireUserRegister>[0]);
+        if (viaSite.confirm) {
+          setNotice(viaSite.notice);
+          return;
+        }
+        // Confirmation is switched off in Supabase: the account can sign in straight away.
+        const { data: signedIn, error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+        if (signInError || !signedIn.session) {
+          setNotice('Account created. You can sign in now.');
+          return;
+        }
+        await openGovernedSession(remember);
+        if (viaSite.redirect && !requestedRedirect()) window.location.href = viaSite.redirect;
+        else await continueTo(signedIn.session.user.id);
+        return;
+      }
+
+      const [accountEmails, redirects] = await Promise.all([loadAccountEmailSettings(), supabaseRedirects()]);
       const { data, error: signUpError } = await supabase.auth.signUp({
         email,
         password,
         options: {
-          emailRedirectTo: `${window.location.origin}/login`,
-          data: { display_name: displayName.trim() || email.split('@')[0] },
+          emailRedirectTo: redirects.confirm,
+          data: { display_name: name },
         },
       });
       if (signUpError) throw new Error(signUpError.message);
@@ -152,9 +181,10 @@ export default function AuthForm({
       // branch the form would look like it had silently done nothing.
       if (data.session) {
         await openGovernedSession(remember);
-        await continueTo(data.session.user.id);
+        if (accountEmails.redirects.register && !requestedRedirect()) window.location.href = accountEmails.redirects.register;
+        else await continueTo(data.session.user.id);
       } else {
-        setNotice(`Account created. Check ${email} for a confirmation link before signing in.`);
+        setNotice(accountNotice(accountEmails.register_notice, email));
       }
     } catch (authError: unknown) {
       setError(authError instanceof Error ? authError.message : 'Something went wrong.');

@@ -33,6 +33,7 @@ import { pluginSchemaRouter } from './routes/pluginSchema';
 import { updatesRouter } from './routes/updates';
 import { registerCentralUpdateRoutes } from './routes/centralUpdates';
 import { registerIntegrationRoutes } from './integrations';
+import { registerAccountEmailRoutes } from './accountEmails';
 import { registerDeploymentRoutes } from './deployment';
 import { registerLicenseLinkRoutes } from './licenseLink';
 import { registerSchemaUpdateRoutes } from './schemaUpdate';
@@ -233,7 +234,8 @@ app.get('/api/install/check', async (c) => {
   const config = await getRuntimeConfig();
   const fileConfig = await readConfigFile();
   const installed = config.installed === true || (fileConfig !== null && fileConfig.installed !== false);
-  return c.json({ installed, dbType: config.dbType ?? fileConfig?.dbType ?? null });
+  // `engine` tells the Setup Wizard this server installs every database (server.mjs answers 'classic').
+  return c.json({ installed, dbType: config.dbType ?? fileConfig?.dbType ?? null, engine: 'universal' });
 });
 
 /**
@@ -691,6 +693,10 @@ app.route('/api/admin', updatesRouter);
 // -- Settings → Integrations ---------------------------------------------------
 // The status read and the three credential tests, at the paths the shared module owns.
 registerIntegrationRoutes(app);
+
+// -- Settings → Emails ---------------------------------------------------------------
+// Registration confirmation and password reset sent by the site itself (server/accountEmails.mjs).
+registerAccountEmailRoutes(app);
 
 // -- Settings → Integrations → GitHub & Vercel ------------------------------------
 // The client's own repository and Vercel project, deployment status and Git-based core updates.

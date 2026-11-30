@@ -4,6 +4,9 @@ import { client, tryGetClient } from '../../lib/db';
 import { rwp } from '../../lib/rwp';
 import { fireUserLogin, fireUserRegister } from '../../lib/rwp-api/userEvents';
 import {
+  accountNotice, loadAccountEmailSettings, registerThroughSite, requestResetThroughSite, supabaseRedirects,
+} from '../../lib/accountEmailsClient';
+import {
   defaultSocialProviders, getFloatingLoginState, loadFloatingLoginSettings, redirectTarget, subscribeFloatingLogin,
   type FloatingLoginProvider, type FloatingLoginSettings,
 } from '../../lib/floatingLogin';
@@ -176,13 +179,32 @@ export function useFloatingLogin({ preview = false, settings: draft }: UseFloati
 
   const register = (displayName: string, email: string, password: string) => run(async () => {
     const address = email.trim();
+    const name = displayName.trim() || address.split('@')[0];
+    // Settings → Emails: the site's own confirmation email when it sends them. This dialog has no human
+    // check of its own, so a form guarded under Settings → Anti-bot falls back to Supabase's sign-up.
+    const viaSite = await registerThroughSite({ email: address, password, displayName: name, ticket: '' }, { fallbackOnHumanCheck: true });
+    if (viaSite) {
+      if (viaSite.user) fireUserRegister({ id: viaSite.user.id, email: viaSite.user.email } as Parameters<typeof fireUserRegister>[0]);
+      if (viaSite.confirm) {
+        setNotice(viaSite.notice);
+        return;
+      }
+      const { data: signedIn, error: signInError } = await client.auth.signInWithPassword({ email: address, password });
+      if (signInError || !signedIn.session) {
+        setNotice('Account created. You can sign in now.');
+        return;
+      }
+      finish('Your account is ready and you are signed in.');
+      return;
+    }
+    const [accountEmails, redirects] = await Promise.all([loadAccountEmailSettings(), supabaseRedirects()]);
     // Never a role here: handle_new_user gives new accounts the site's default_user_role.
     const { data, error } = await client.auth.signUp({
       email: address,
       password,
       options: {
-        emailRedirectTo: `${window.location.origin}/login`,
-        data: { display_name: displayName.trim() || address.split('@')[0] },
+        emailRedirectTo: redirects.confirm,
+        data: { display_name: name },
       },
     });
     if (error) throw error;
@@ -196,17 +218,22 @@ export function useFloatingLogin({ preview = false, settings: draft }: UseFloati
     if (data.user && data.user.identities?.length === 0) {
       throw Object.assign(new Error('User already registered'), { code: 'user_already_exists' });
     }
-    setNotice(`Account created. Open the confirmation link we sent to ${address}, then sign in.`);
+    setNotice(accountNotice(accountEmails.register_notice, address));
   });
 
   const forgotPassword = (email: string) => run(async () => {
     const address = email.trim();
-    // /lost-password is core's reset screen: the link signs the visitor in there to choose a new password.
-    const { error } = await client.auth.resetPasswordForEmail(address, {
-      redirectTo: `${window.location.origin}/lost-password`,
-    });
+    const sentBySite = await requestResetThroughSite(address, '', { fallbackOnHumanCheck: true });
+    if (sentBySite !== null) {
+      setNotice(sentBySite);
+      return;
+    }
+    // /lost-password (or the page chosen under Settings → Emails) is the reset screen: the link signs the
+    // visitor in there to choose a new password.
+    const [accountEmails, redirects] = await Promise.all([loadAccountEmailSettings(), supabaseRedirects()]);
+    const { error } = await client.auth.resetPasswordForEmail(address, { redirectTo: redirects.reset });
     if (error) throw error;
-    setNotice(`If an account exists for ${address}, a link to choose a new password is on its way.`);
+    setNotice(accountNotice(accountEmails.reset_notice, address));
   });
 
   return {

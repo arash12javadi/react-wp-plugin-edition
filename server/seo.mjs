@@ -4,6 +4,7 @@
  */
 
 import { sanitizeTrackingHtml } from '../src/lib/scriptSanitizer.js';
+import { preloaderScriptTag } from '../src/lib/preloader.js';
 
 const escapeHtml = (value) => String(value ?? '')
   .replace(/&/g, '&amp;')
@@ -31,7 +32,7 @@ const get = async (baseUrl, key, path) => {
 };
 
 const optionsMap = async (baseUrl, key) => {
-  const rows = await get(baseUrl, key, 'options?select=option_name,option_value&option_name=in.(site_title,site_tagline,site_description,site_icon,home_page_id,rwp_app_settings)');
+  const rows = await get(baseUrl, key, 'options?select=option_name,option_value&option_name=in.(site_title,site_tagline,site_description,site_icon,home_page_id,rwp_app_settings,rwp_preloader)');
   return (rows || []).reduce((result, row) => {
     result[row.option_name] = row.option_value;
     return result;
@@ -55,9 +56,12 @@ export async function renderEditorInjections(config) {
   const empty = { head: '', bodyStart: '' };
   if (!config?.supabaseUrl || !config?.supabasePublishableKey) return empty;
   try {
-    const rows = await get(config.supabaseUrl, config.supabasePublishableKey, 'options?select=option_value&option_name=eq.site_title');
-    const title = rows?.[0]?.option_value;
-    return title ? { head: `<title>${escapeHtml(title)}</title>`, bodyStart: '' } : empty;
+    const rows = await get(config.supabaseUrl, config.supabasePublishableKey, 'options?select=option_name,option_value&option_name=in.(site_title,rwp_preloader)');
+    if (!Array.isArray(rows)) return empty;
+    const values = Object.fromEntries(rows.map((row) => [row.option_name, row.option_value]));
+    // Settings → Loading Screen, so the admin's own loading screen is right on the first paint too.
+    const head = [values.site_title ? `<title>${escapeHtml(values.site_title)}</title>` : '', preloaderScriptTag(values.rwp_preloader)].filter(Boolean).join('\n    ');
+    return { head, bodyStart: '' };
   } catch {
     return empty;
   }
@@ -86,7 +90,8 @@ export async function renderDocumentInjections(pathname, origin, config) {
     const headScripts = sanitizeTrackingHtml(app.seo?.header_script || '').html;
     const bodyScripts = sanitizeTrackingHtml(app.seo?.body_script || '').html;
     return {
-      head: [seoTags, '<meta name="rwp-scripts" content="server">', headScripts].filter(Boolean).join('\n    '),
+      // Settings → Loading Screen: read by the overlay script in index.html before the first paint.
+      head: [seoTags, '<meta name="rwp-scripts" content="server">', preloaderScriptTag(options.rwp_preloader), headScripts].filter(Boolean).join('\n    '),
       bodyStart: bodyScripts,
       ...renderTheme(theme),
     };

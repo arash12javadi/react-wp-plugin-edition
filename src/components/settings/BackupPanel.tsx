@@ -4,6 +4,7 @@ import {
   createBackup,
   formatBackupDate,
   mediaUploadReadiness,
+  isPluginDataBackup,
   readBackupFile,
   restoreBackup,
   summarizeBackup,
@@ -95,7 +96,10 @@ export default function BackupPanel() {
   const runRestore = async () => {
     if (!loaded) return;
     const summary = summarizeBackup(loaded.data);
-    if (!window.confirm(`Replace all content and settings on this site with the backup of "${summary.title}"? This cannot be undone.`)) return;
+    const question = isPluginDataBackup(loaded.data)
+      ? `Replace the data of ${loaded.data.plugin?.name || 'this plugin'} with this file? Only its own tables and settings change; the rest of the site stays as it is. This cannot be undone.`
+      : `Replace all content and settings on this site with the backup of "${summary.title}"? This cannot be undone.`;
+    if (!window.confirm(question)) return;
     setRestoring(true);
     setRestoreError('');
     setReport(null);
@@ -121,7 +125,9 @@ export default function BackupPanel() {
           <p className={styles.cardText}>
             Downloads the whole site as one <code>.zip</code> file: pages and posts, menus and widgets, settings, comments,
             the media library, shop products and orders, page builder layouts and form entries, plus user profiles and
-            roles. Not included: passwords, server secrets from <code>.env.local</code>, and plugin code.
+            roles. Not included: passwords, server secrets from <code>.env.local</code>, the credentials saved under
+            Settings → Integrations (and any other stored key or token), and plugin code. After restoring onto another
+            site, enter those credentials there again.
           </p>
         </div>
 
@@ -168,7 +174,9 @@ export default function BackupPanel() {
           <h3 id="backup-import-heading" className={styles.cardTitle}>Import</h3>
           <p className={styles.cardText}>
             Restores a backup onto this site — the same site, or a fresh installation somewhere else. Everything on this
-            site is replaced by the backup's contents in a single step: if anything fails, nothing is changed.
+            site is replaced by the backup's contents in a single step: if anything fails, nothing is changed. A plugin
+            data file (downloaded when a plugin's data was deleted) replaces only that plugin's tables and settings:
+            install and activate the plugin first.
           </p>
         </div>
 
