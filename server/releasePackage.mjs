@@ -200,7 +200,7 @@ async function fetchTarball(repo, ref, token, fetchImpl = fetch) {
     const location = trimmed(response.headers?.get?.('location') ?? '');
     let target = null;
     try { target = new URL(location); } catch { target = null; }
-    if (!target || !/(^|\.)github(usercontent)?\.com$/i.test(target.hostname)) {
+    if (!target || target.protocol !== 'https:' || !/(^|\.)github(usercontent)?\.com$/i.test(target.hostname)) {
       throw new ReleasePackageError(`GitHub answered the tarball request with a redirect to ${target ? target.hostname : 'no location'}, which this server will not follow with its repository credential.`);
     }
     try {

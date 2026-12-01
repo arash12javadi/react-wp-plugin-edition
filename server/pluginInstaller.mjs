@@ -19,11 +19,10 @@
  * reason, as is the `rwp_active_plugins` guard both of them apply.
  */
 import { randomUUID } from 'node:crypto';
-import { lookup } from 'node:dns/promises';
 import { access, cp, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
-import { isIP } from 'node:net';
 import path from 'node:path';
+import { PublicFetchError, publicGet } from './publicFetch.mjs';
 import { unzipSync } from 'fflate';
 import { listPluginFolders } from './pluginFiles.mjs';
 import { defaultActivePluginIds } from './pluginLicense.mjs';
@@ -58,73 +57,21 @@ let installing = false;
 // ---------------------------------------------------------------------------------------------
 // Download
 
-const privateV4 = (address) => {
-  const [a, b] = address.split('.').map(Number);
-  return a === 0 || a === 10 || a === 127 || a >= 224
-    || (a === 100 && b >= 64 && b <= 127)
-    || (a === 169 && b === 254)
-    || (a === 172 && b >= 16 && b <= 31)
-    || (a === 192 && b === 168);
-};
-
-const privateAddress = (address) => {
-  if (isIP(address) === 4) return privateV4(address);
-  const lower = address.toLowerCase();
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
-  if (mapped) return privateV4(mapped[1]);
-  return lower === '::' || lower === '::1' || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower);
-};
-
-/** Refuses URLs that point into this server's own network (the request comes from the server). */
-async function assertPublicUrl(raw) {
-  let url;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new InstallError(`"${raw}" is not a valid URL.`);
-  }
-  if (url.protocol !== 'https:') throw new InstallError('Only https:// plugin URLs are accepted.');
-  if (url.username || url.password) throw new InstallError('Plugin URLs must not contain a username or password.');
-  const host = url.hostname.replace(/^\[|\]$/g, '');
-  let addresses;
-  try {
-    addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
-  } catch {
-    throw new InstallError(`The host "${host}" could not be resolved.`);
-  }
-  if (addresses.some(({ address }) => privateAddress(address))) {
-    throw new InstallError(`"${host}" resolves to a private or local network address, which plugin downloads may not use.`);
-  }
-  return url;
-}
-
-/** Downloads a plugin ZIP after refusing anything that could reach a private address. */
+/**
+ * Downloads a plugin ZIP. `publicGet` (server/publicFetch.mjs) checks the address when it connects,
+ * on every redirect too, so neither a private address nor a DNS answer that changes in between can
+ * point this server at its own network.
+ */
 export async function downloadZip(raw) {
-  let url = await assertPublicUrl(raw);
-  for (let redirects = 0; ; redirects += 1) {
-    let response;
-    try {
-      response = await fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(60_000) });
-    } catch (error) {
-      throw new InstallError(`Downloading ${url.href} failed: ${error?.name === 'TimeoutError' ? 'no response within 60 seconds' : error?.cause?.message || error?.message || 'network error'}.`, 502);
-    }
-    if (response.status >= 300 && response.status < 400 && response.headers.get('location')) {
-      if (redirects >= MAX_REDIRECTS) throw new InstallError(`${raw} redirected more than ${MAX_REDIRECTS} times.`, 502);
-      url = await assertPublicUrl(new URL(response.headers.get('location'), url).href);
-      continue;
-    }
-    if (!response.ok) throw new InstallError(`Downloading ${url.href} failed: the server answered HTTP ${response.status}.`, 502);
-    const declared = Number(response.headers.get('content-length'));
-    if (declared > MAX_ZIP_BYTES) throw new InstallError(`The file at ${url.href} is ${formatBytes(declared)}; plugin ZIPs may be at most ${formatBytes(MAX_ZIP_BYTES)}.`, 413);
-    const chunks = [];
-    let size = 0;
-    for await (const chunk of response.body) {
-      size += chunk.length;
-      if (size > MAX_ZIP_BYTES) throw new InstallError(`The file at ${url.href} is larger than ${formatBytes(MAX_ZIP_BYTES)}, the plugin ZIP limit.`, 413);
-      chunks.push(chunk);
-    }
-    return Buffer.concat(chunks);
+  let answer;
+  try {
+    answer = await publicGet(raw, { maxBytes: MAX_ZIP_BYTES, timeoutMs: 60_000, maxRedirects: MAX_REDIRECTS });
+  } catch (error) {
+    if (error instanceof PublicFetchError) throw new InstallError(error.message, error.status);
+    throw new InstallError(`Downloading ${raw} failed: ${error?.cause?.message || error?.message || 'network error'}.`, 502);
   }
+  if (answer.status < 200 || answer.status >= 300) throw new InstallError(`Downloading ${raw} failed: the server answered HTTP ${answer.status}.`, 502);
+  return answer.body;
 }
 
 const formatBytes = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(bytes / 1024)} KB`);

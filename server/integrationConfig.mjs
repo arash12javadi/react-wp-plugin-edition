@@ -618,7 +618,10 @@ export const testAiConnection = async (config) => {
     };
   }
 
-  const result = await probe(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(config.api_key)}`);
+  // The key goes in a header, never the URL: a URL ends up in proxy logs and in error messages.
+  const result = await probe('https://generativelanguage.googleapis.com/v1beta/models', {
+    headers: { 'x-goog-api-key': config.api_key },
+  });
   if (!result.ok) {
     return { ok: false, error: `${name} rejected the key: ${firstMessage(result, `HTTP ${result.status}`)}` };
   }

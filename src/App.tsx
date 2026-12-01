@@ -39,6 +39,7 @@ import styles from './Dashboard.module.css';
 
 // Admin screens and the Setup Wizard are separate chunks: a visitor reading the public site never downloads them.
 const SetupWizard = lazy(() => import('./components/SetupWizard'));
+const FirstRunSetup = lazy(() => import('./components/FirstRunSetup'));
 const AuthConfirm = lazy(() => import('./components/auth/AuthConfirm'));
 const AdminLayout = lazy(() => import('./components/AdminLayout'));
 const AdminErrorBoundary = lazy(() => import('./components/AdminErrorBoundary'));
@@ -545,6 +546,8 @@ export default function App() {
   const [bootFailure, setBootFailure] = useState<{ failure: BootFailure; configured: boolean; dbType: string } | null>(null);
   /** True only when the recovery screen's "open the wizard anyway" was used. */
   const [wizardRequested, setWizardRequested] = useState(false);
+  /** True when the server reports a one-click site with an empty database (`src/server/firstRun.ts`). */
+  const [firstRun, setFirstRun] = useState(false);
   /** Bumped by the recovery screen's "try again", which re-runs the boot below. */
   const [bootAttempt, setBootAttempt] = useState(0);
   const booted = useRef(false);
@@ -686,6 +689,12 @@ export default function App() {
      * rather than flashing a page the recovery screen is about to replace.
      */
     const reportFailure = (result: BootResult) => {
+      if (result.firstRun) {
+        // A one-click site whose database is still empty: First-Run Setup, not the recovery screen.
+        clearBootCache();
+        setFirstRun(true);
+        return;
+      }
       console.warn(`React-WP: database check failed — ${result.failure?.message ?? 'no database client'}`);
       // A rebuilding schema cache is not a contradiction of what the browser remembers.
       if (result.failure?.problem !== 'reloading') clearBootCache();
@@ -776,6 +785,10 @@ export default function App() {
   // database is not an empty one — the wizard is only for a site that has none, and opening it over
   // a configured site is a decision the recovery screen asks for, not something a failed read may
   // do on its own.
+  if (firstRun) {
+    return <Suspense fallback={<BootSplash />}><FirstRunSetup /></Suspense>;
+  }
+
   if (bootFailure && !wizardRequested) {
     return (
       <DatabaseUnreachable

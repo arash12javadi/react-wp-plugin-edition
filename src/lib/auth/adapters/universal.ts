@@ -8,6 +8,7 @@
 import type { AuthAdapter, AuthSession, AuthUser, SignUpResult } from '../AuthAdapter';
 import type { DBAdapter } from '../../db/DBAdapter';
 import type { DbRow } from '../../db/types';
+import { MIN_PASSWORD_LENGTH } from '../../accountEmails.js';
 
 interface BcryptModule {
   hash(password: string, rounds: number): Promise<string>;
@@ -24,8 +25,18 @@ interface SignJWTLike {
 
 interface JoseModule {
   SignJWT: new (payload: Record<string, unknown>) => SignJWTLike;
-  jwtVerify(token: string, secret: Uint8Array): Promise<{ payload: { sub?: string } }>;
+  jwtVerify(token: string, secret: Uint8Array, options?: { algorithms?: string[] }): Promise<{ payload: { sub?: string; pv?: unknown } }>;
 }
+
+/**
+ * A short fingerprint of the stored password hash, carried in every token. Changing the password
+ * changes the hash, so every token issued before the change stops verifying — the one way a
+ * stateless token can be withdrawn without a sessions table.
+ */
+const passwordVersion = async (hash: string): Promise<string> => {
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(hash));
+  return Array.from(new Uint8Array(digest).slice(0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
 
 const newId = (): string =>
   typeof globalThis.crypto?.randomUUID === 'function'
@@ -33,16 +44,25 @@ const newId = (): string =>
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 export class UniversalAuthAdapter implements AuthAdapter {
+  private static warnedShortSecret = false;
   readonly mode = 'universal' as const;
   readonly stateless = true;
 
   private readonly db: DBAdapter;
   private readonly secret: Uint8Array;
   private readonly ttlSeconds: number;
+  /** A hash of nothing in particular, compared against when the email is unknown. Made once, on first use. */
+  private dummyHash: Promise<string> | null = null;
 
   constructor(db: DBAdapter, jwtSecret: string, ttlSeconds = 60 * 60 * 24 * 7) {
     if (!jwtSecret || jwtSecret.length < 16) {
       throw new Error('JWT_SECRET must be set to at least 16 characters for universal authentication.');
+    }
+    // HS256 wants a 256-bit key. 16 characters is still accepted so an existing site keeps signing people
+    // in, but the log says to replace it (changing it signs everyone out once).
+    if (jwtSecret.length < 32 && !UniversalAuthAdapter.warnedShortSecret) {
+      UniversalAuthAdapter.warnedShortSecret = true;
+      console.warn('[react-wp] JWT_SECRET is shorter than 32 characters. Replace it with node -e "console.log(require(\'node:crypto\').randomBytes(32).toString(\'hex\'))" and restart; everyone signs in again once.');
     }
     this.db = db;
     this.secret = new TextEncoder().encode(jwtSecret);
@@ -67,9 +87,9 @@ export class UniversalAuthAdapter implements AuthAdapter {
     return bcrypt.compare(password, hashValue);
   }
 
-  private async issueToken(user: AuthUser): Promise<string> {
+  private async issueToken(user: AuthUser, passwordHash: string): Promise<string> {
     const { SignJWT } = await this.jose();
-    return new SignJWT({ role: user.role ?? 'subscriber', email: user.email ?? '' })
+    return new SignJWT({ role: user.role ?? 'subscriber', email: user.email ?? '', pv: await passwordVersion(passwordHash) })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(user.id)
       .setIssuedAt()
@@ -89,18 +109,20 @@ export class UniversalAuthAdapter implements AuthAdapter {
   async signIn(email: string, password: string): Promise<AuthSession> {
     const rows = await this.db.select('rwp_users', { where: { email: email.toLowerCase() }, limit: 1 });
     const row = rows[0];
-    if (!row || !row.password_hash) throw new Error('Invalid email or password.');
-    const valid = await this.verifyPassword(password, String(row.password_hash));
-    if (!valid) throw new Error('Invalid email or password.');
+    // Compared either way, so an unknown address takes as long to refuse as a wrong password.
+    if (!row?.password_hash && !this.dummyHash) this.dummyHash = this.hashPassword(newId());
+    const stored = row?.password_hash ? String(row.password_hash) : await this.dummyHash!;
+    const valid = await this.verifyPassword(password, stored);
+    if (!row || !row.password_hash || !valid) throw new Error('Invalid email or password.');
     const user = this.toUser(row) as AuthUser;
-    const accessToken = await this.issueToken(user);
+    const accessToken = await this.issueToken(user, stored);
     return { accessToken, expiresAt: Math.floor(Date.now() / 1000) + this.ttlSeconds, user };
   }
 
   async signUp(email: string, password: string, role = 'subscriber'): Promise<SignUpResult> {
     const normalized = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) throw new Error('A valid email address is required.');
-    if (password.length < 6) throw new Error('The password must be at least 6 characters.');
+    if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`The password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
     const existing = await this.db.select('rwp_users', { where: { email: normalized }, limit: 1 });
     if (existing.length) throw new Error('An account with this email already exists.');
 
@@ -127,11 +149,13 @@ export class UniversalAuthAdapter implements AuthAdapter {
     if (!token) return null;
     try {
       const { jwtVerify } = await this.jose();
-      const { payload } = await jwtVerify(token, this.secret);
+      const { payload } = await jwtVerify(token, this.secret, { algorithms: ['HS256'] });
       const id = payload.sub;
       if (!id) return null;
       const rows = await this.db.select('rwp_users', { where: { id }, limit: 1 });
-      return this.toUser(rows[0] ?? null);
+      const row = rows[0];
+      if (!row?.password_hash || payload.pv !== await passwordVersion(String(row.password_hash))) return null;
+      return this.toUser(row);
     } catch {
       return null;
     }

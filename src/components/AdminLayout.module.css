@@ -1,6 +1,14 @@
-﻿.shell {
+﻿/*
+ * Admin chrome: sidebar, top header and the content frame. The shared look of what renders
+ * inside the frame (tables, form controls, buttons, code) lives in adminTheme.css, scoped by
+ * the global .rwp-admin-shell / .rwp-admin-screen hooks this layout puts on the same elements.
+ */
+.shell {
   min-height: 100vh;
-  background: #f7f8fc;
+  background:
+    radial-gradient(1200px 520px at 100% -10%, rgb(99 102 241 / 8%), transparent 60%),
+    radial-gradient(900px 480px at -10% 110%, rgb(14 165 233 / 6%), transparent 60%),
+    #f5f7fb;
   color: #172033;
   font-family: var(--rwp-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
   text-align: start;
@@ -11,29 +19,52 @@
   display: flex;
 }
 
+/* ── Sidebar ─────────────────────────────────────────────────────────────── */
+
 .sidebar {
-  width: 248px;
-  flex: 0 0 248px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: 256px;
+  flex: 0 0 256px;
   display: flex;
   flex-direction: column;
   overflow-y: auto;
-  background: #111827;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+  background:
+    radial-gradient(420px 260px at 0% 0%, rgb(99 102 241 / 22%), transparent 70%),
+    linear-gradient(180deg, #0f172a 0%, #111827 55%, #161236 100%);
   color: #cbd5e1;
-  padding: 24px 14px;
+  padding: 20px 12px 16px;
   box-sizing: border-box;
+  border-inline-end: 1px solid rgb(255 255 255 / 6%);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
   color: #fff;
-  font-size: 1.1rem;
-  font-weight: 700;
-  padding: 0 12px 28px;
+  font-size: 1.05rem;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  margin: 0 4px 22px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / 4%);
+  border: 1px solid rgb(255 255 255 / 7%);
   overflow: hidden;
   white-space: nowrap;
   text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.brand:hover,
+.brand:focus-visible {
+  background: rgb(255 255 255 / 8%);
+  border-color: rgb(255 255 255 / 14%);
 }
 
 .brand > span:last-child {
@@ -42,10 +73,10 @@
 }
 
 .brandImage {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
   flex: 0 0 auto;
-  border-radius: 8px;
+  border-radius: 10px;
   object-fit: contain;
   background: #fff;
 }
@@ -60,14 +91,18 @@
 .navText {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .badge {
-  min-width: 18px;
-  padding: 1px 6px;
+  min-width: 20px;
+  padding: 1px 7px;
   border-radius: 999px;
   color: #fff;
-  background: #dc2626;
+  background: linear-gradient(135deg, #f43f5e, #dc2626);
+  box-shadow: 0 0 0 2px rgb(15 23 42 / 60%), 0 4px 10px rgb(220 38 38 / 35%);
   font-size: 0.7rem;
   font-weight: 700;
   line-height: 1.5;
@@ -76,10 +111,19 @@
 }
 
 .submenu {
-  margin: -2px 0 8px;
-  padding: 6px 0 6px 0;
-  border-radius: 0 0 8px 8px;
-  background: #0b1220;
+  position: relative;
+  margin: 4px 0 10px;
+  padding: 4px 0 4px 0;
+}
+
+/* A thin guide line under the parent's icon, so the submenu reads as its children. */
+.submenu::before {
+  content: "";
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: 26px;
+  width: 1px;
+  background: linear-gradient(180deg, rgb(129 140 248 / 55%), rgb(129 140 248 / 8%));
 }
 
 .subItem {
@@ -88,33 +132,50 @@
   align-items: center;
   gap: 9px;
   border: 0;
-  padding: 7px 12px 7px 22px;
+  border-radius: 8px;
+  padding: 6px 10px;
+  padding-inline-start: 40px;
+  margin-bottom: 1px;
   color: #94a3b8;
   background: transparent;
   cursor: pointer;
   font: inherit;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   text-align: start;
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
 .subItem:hover,
 .subItem:focus-visible {
   color: #fff;
+  background: rgb(255 255 255 / 5%);
 }
 
-.subItemActive {
+.subItemActive,
+.subItemActive:hover {
   color: #fff;
-  font-weight: 700;
+  font-weight: 650;
+  background: rgb(129 140 248 / 16%);
 }
 
 .subIcon {
   width: 18px;
+  flex: 0 0 18px;
   text-align: center;
   font-size: 0.9rem;
 }
 
 .headerIcon {
-  margin-inline-end: 8px;
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin-inline-end: 10px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #eef2ff, #e0e7ff);
+  box-shadow: inset 0 0 0 1px rgb(99 102 241 / 18%);
+  font-size: 1.05rem;
+  vertical-align: middle;
 }
 
 .brandMark,
@@ -123,22 +184,23 @@
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  border-radius: 8px;
-  background: #6366f1;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #6366f1, #8b5cf6 60%, #ec4899);
   color: #fff;
   font-weight: 700;
 }
 
 .brandMark {
-  width: 30px;
-  height: 30px;
+  width: 34px;
+  height: 34px;
+  box-shadow: 0 6px 16px rgb(99 102 241 / 40%);
 }
 
 .navLabel {
   color: #64748b;
-  font-size: 0.7rem;
+  font-size: 0.68rem;
   font-weight: 700;
-  letter-spacing: 0.09em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
   padding: 0 12px;
   margin: 0 0 8px;
@@ -153,63 +215,90 @@
 }
 
 .navItem {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 12px;
-  color: #94a3b8;
+  gap: 11px;
+  color: #a5b4c8;
   background: transparent;
-  border-radius: 8px;
-  padding: 11px 12px;
-  margin-bottom: 4px;
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-bottom: 2px;
+  font-size: 0.92rem;
+  font-weight: 500;
   text-align: start;
+  transition: color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .navItem:hover,
 .navItem:focus-visible {
   color: #fff;
-  background: #1e293b;
+  background: rgb(255 255 255 / 6%);
 }
 
 .navItemActive,
 .navItemActive:hover,
 .navItemActive:focus-visible {
   color: #fff;
-  background: #4f46e5;
+  font-weight: 650;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  box-shadow: 0 8px 20px -6px rgb(99 102 241 / 70%), inset 0 1px 0 rgb(255 255 255 / 15%);
 }
 
-.navItemActive[aria-expanded="true"] {
-  margin-bottom: 0;
-  border-radius: 8px 8px 0 0;
-}
-
+/* Emoji in a soft tile, like an app icon. */
 .navIcon {
-  width: 20px;
-  text-align: center;
-  font-size: 1.1rem;
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 6%);
+  font-size: 1rem;
+  line-height: 1;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.navItem:hover .navIcon,
+.logoutButton:hover .navIcon {
+  transform: scale(1.08);
+  background: rgb(255 255 255 / 10%);
+}
+
+.navItemActive .navIcon {
+  background: rgb(255 255 255 / 20%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 25%);
 }
 
 .sidebarFooter {
   margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid rgb(255 255 255 / 7%);
 }
 
 .logoutButton {
   width: 100%;
   display: flex;
-  gap: 12px;
+  gap: 11px;
   align-items: center;
-  color: #94a3b8;
+  color: #a5b4c8;
   background: transparent;
-  padding: 11px 12px;
-  border-radius: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 0.92rem;
   text-align: start;
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
 .logoutButton:hover,
 .logoutButton:focus-visible {
-  color: #fff;
-  background: #1e293b;
+  color: #fecaca;
+  background: rgb(239 68 68 / 12%);
 }
+
+/* ── Header ──────────────────────────────────────────────────────────────── */
 
 .content {
   min-width: 0;
@@ -217,13 +306,19 @@
 }
 
 .header {
-  height: 76px;
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  min-height: 72px;
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 0 34px;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  padding: 10px 34px;
+  background: rgb(255 255 255 / 82%);
+  backdrop-filter: saturate(1.6) blur(12px);
+  -webkit-backdrop-filter: saturate(1.6) blur(12px);
+  border-bottom: 1px solid rgb(226 232 240 / 90%);
+  box-sizing: border-box;
 }
 
 .headerTitle {
@@ -232,42 +327,79 @@
 
 .eyebrow {
   display: block;
-  color: #64748b;
-  font-size: 0.72rem;
+  color: #6366f1;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
 }
 
 .header h1 {
+  display: flex;
+  align-items: center;
   margin: 2px 0 0;
-  color: #111827;
-  font-size: 1.25rem;
-  font-weight: 700;
+  color: #0f172a;
+  font-size: 1.3rem;
+  font-weight: 750;
+  letter-spacing: -0.015em;
 }
 
 .account {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   margin-inline-start: auto;
   color: #475569;
   font-size: 0.85rem;
 }
 
 .viewSiteButton {
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
-  padding: 7px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  padding: 7px 14px;
   background: #fff;
-  color: #374151;
+  color: #334155;
+  font-size: 0.85rem;
+  font-weight: 600;
   cursor: pointer;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 5%);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+
+.viewSiteButton:hover,
+.viewSiteButton:focus-visible {
+  color: #4338ca;
+  border-color: #c7d2fe;
+  box-shadow: 0 4px 12px rgb(99 102 241 / 14%);
+}
+
+.userBlock {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 4px;
+  padding-inline: 4px 12px;
+  border-radius: 999px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  min-width: 0;
 }
 
 .avatar {
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
+  box-shadow: 0 0 0 2px #fff, 0 4px 10px rgb(99 102 241 / 30%);
+}
+
+.userText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
 }
 
 .email {
@@ -275,10 +407,18 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.roleChip {
+  color: #64748b;
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .main {
-  padding: 34px;
+  padding: 30px 34px 48px;
 }
 
 .menuButton,
@@ -297,6 +437,7 @@
 
   .sidebarOpen {
     transform: translateX(0);
+    box-shadow: 20px 0 40px rgb(15 23 42 / 35%);
   }
 
   .backdrop {
@@ -306,30 +447,47 @@
     z-index: 10;
     border: 0;
     background: rgb(15 23 42 / 50%);
+    backdrop-filter: blur(2px);
   }
 
   .menuButton {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 38px;
+    height: 38px;
     color: #334155;
-    background: transparent;
-    border-radius: 6px;
+    background: #f1f5f9;
+    border-radius: 10px;
     font-size: 1.2rem;
   }
 
   .header {
-    padding: 0 18px;
+    padding: 10px 16px;
   }
 
   .main {
-    padding: 24px 18px;
+    padding: 22px 16px 40px;
   }
 
-  .email {
+  .userText,
+  .viewSiteLabel {
     display: none;
+  }
+
+  .userBlock {
+    padding: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navItem,
+  .navIcon,
+  .subItem,
+  .logoutButton,
+  .viewSiteButton,
+  .sidebar {
+    transition: none;
   }
 }
 

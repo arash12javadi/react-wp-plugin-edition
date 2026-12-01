@@ -178,7 +178,22 @@ create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare
   configured text;
+  registration text;
 begin
+  -- "Anyone can register" off (Settings -> Accounts) closes every way in, not only the form: a direct
+  -- signUp with the publishable key and a first Google/Facebook sign-in are refused too. An invitation
+  -- (Supabase dashboard -> Invite user) still works, and so does the first account of a site that has
+  -- no administrator yet, which is how the Setup Wizard and the SaaS installer create the owner.
+  select option_value into registration
+  from public.options
+  where option_name = 'users_can_register';
+  -- to_jsonb: read by name, so a stand-in auth.users without the column (tests) still works.
+  if lower(trim(coalesce(registration, 'true'))) in ('false', '0', 'off', 'no')
+     and to_jsonb(new) ->> 'invited_at' is null
+     and exists (select 1 from public.profiles where role in ('administrator', 'super_admin')) then
+    raise exception 'This site is not accepting new accounts right now.' using errcode = '42501';
+  end if;
+
   select option_value into configured
   from public.options
   where option_name = 'default_user_role';
@@ -311,22 +326,81 @@ grant execute on function public.user_has_cap(text) to anon, authenticated;
 create or replace function public.profiles_guard_role()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
+  new.updated_at := timezone('utc'::text, now());
+  -- auth.uid() is null for the installer, service-role and Supabase Auth connections.
+  if auth.uid() is null then
+    return new;
+  end if;
+  -- profiles.email mirrors the sign-in address, which only Supabase Auth changes (after the person
+  -- confirms it). Admin screens show it as the account's address, so nobody sets it by hand.
+  if new.email is distinct from old.email then
+    new.email := coalesce((select to_jsonb(u) ->> 'email' from auth.users u where u.id = new.id), old.email);
+  end if;
   if new.role is distinct from old.role then
-    -- auth.uid() is null for the installer and service-role connections.
-    if auth.uid() is null then
-      return new;
-    end if;
     if public.current_user_role() not in ('administrator', 'super_admin') then
       raise exception 'Only administrators can change user roles.';
     end if;
     if new.id = auth.uid() then
       raise exception 'You cannot change your own role.';
     end if;
+    -- Super Admin sits above Administrator (the SaaS installer's platform owner).
+    if 'super_admin' in (old.role, new.role) and public.current_user_role() <> 'super_admin' then
+      raise exception 'Only a Super Admin can give or take away the Super Admin role.';
+    end if;
   end if;
-  new.updated_at := timezone('utc'::text, now());
   return new;
 end;
 $$;
+
+-- Keeps profiles.email equal to the sign-in address when Supabase Auth changes it.
+create or replace function public.handle_user_email_change()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  update public.profiles set email = new.email where id = new.id and email is distinct from new.email;
+  return new;
+end;
+$$;
+
+-- Guarded because a stand-in auth.users (the SQL tests) may have no email column.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'auth' and table_name = 'users' and column_name = 'email') then
+    execute 'drop trigger if exists on_auth_user_email_changed on auth.users';
+    execute 'create trigger on_auth_user_email_changed after update of email on auth.users
+             for each row execute function public.handle_user_email_change()';
+  end if;
+end $$;
+
+-- Puts back any profiles.email that was edited by hand before the rule above existed: the value becomes the
+-- sign-in address again. A named function for the same reason as rwp_move_private_account_recipients.
+create or replace function public.rwp_resync_profile_emails()
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'auth' and table_name = 'users' and column_name = 'email') then
+    execute 'update public.profiles p set email = u.email from auth.users u
+             where u.id = p.id and u.email is not null and p.email is distinct from u.email';
+  end if;
+end;
+$$;
+revoke execute on function public.rwp_resync_profile_emails() from public, anon, authenticated;
+select public.rwp_resync_profile_emails();
+
+-- Names and avatars for people a signed-in visitor may not read in full (profiles is readable only for
+-- your own row, or with list_users): comment authors, the people you follow, builder revisions.
+create or replace function public.rwp_profile_names(p_ids uuid[])
+returns table (id uuid, display_name text, avatar_url text)
+language sql stable security definer set search_path = public as $$
+  select pr.id, coalesce(nullif(pr.display_name, ''), 'Member'), pr.avatar_url
+  from public.profiles pr
+  where auth.uid() is not null and pr.id = any(coalesce(p_ids, '{}'::uuid[]))
+  limit 500;
+$$;
+
+revoke execute on function public.rwp_profile_names(uuid[]) from public, anon;
+grant execute on function public.rwp_profile_names(uuid[]) to authenticated;
+revoke execute on function public.handle_user_email_change() from public, anon, authenticated;
 
 drop trigger if exists profiles_guard_role_trigger on public.profiles;
 create trigger profiles_guard_role_trigger
@@ -525,9 +599,13 @@ alter table public.menus enable row level security;
 alter table public.plugins enable row level security;
 alter table public.media enable row level security;
 
+-- Your own row, or everyone's with list_users. Open registration would otherwise hand any stranger
+-- every member's email address and role; names for display come from rwp_profile_names().
 drop policy if exists "Authenticated users can read profiles" on public.profiles;
-create policy "Authenticated users can read profiles"
-  on public.profiles for select to authenticated using (true);
+drop policy if exists "People read their own profile, user managers read all" on public.profiles;
+create policy "People read their own profile, user managers read all"
+  on public.profiles for select to authenticated
+  using (id = auth.uid() or public.user_has_cap('list_users'));
 drop policy if exists "Users can update their own profile" on public.profiles;
 create policy "Users can update their own profile"
   on public.profiles for update to authenticated
@@ -608,6 +686,84 @@ drop policy if exists "Members can submit comments" on public.comments;
 create policy "Members can submit comments"
   on public.comments for insert to authenticated
   with check (author_id = auth.uid() and status in ('pending', 'approved'));
+-- The policy above says who may insert; this says what the row contains. A member's comment always
+-- carries their own id and profile name, no email, and the status Settings -> Accounts decides, on a
+-- published page that is open for comments. Moderators (and installer/service connections) are trusted,
+-- so default content, imports and a moderator's own replies keep what they send.
+create or replace function public.comments_before_insert()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare
+  v_page record;
+  v_held boolean;
+begin
+  if auth.uid() is null then
+    return new;
+  end if;
+  new.content := btrim(coalesce(new.content, ''));
+  if new.content = '' then
+    raise exception using errcode = '22023', message = 'Write a comment first.';
+  end if;
+  if char_length(new.content) > 10000 then
+    raise exception using errcode = '22023', message = 'A comment can be at most 10000 characters.';
+  end if;
+  if public.user_has_cap('moderate_comments') then
+    new.author_id := coalesce(new.author_id, auth.uid());
+    return new;
+  end if;
+  if lower(coalesce((select option_value from public.options where option_name = 'comments_enabled'), 'true')) in ('false', '0') then
+    raise exception using errcode = '42501', message = 'Comments are switched off on this site.';
+  end if;
+  select status, comments_open into v_page from public.pages where id = new.page_id;
+  if not found or v_page.status <> 'published' or not coalesce(v_page.comments_open, true) then
+    raise exception using errcode = '42501', message = 'Comments are closed on this page.';
+  end if;
+  if new.parent_id is not null
+     and not exists (select 1 from public.comments c where c.id = new.parent_id and c.page_id = new.page_id) then
+    raise exception using errcode = '22023', message = 'That reply belongs to another page.';
+  end if;
+  v_held := lower(coalesce((select option_value from public.options where option_name = 'comment_moderation'), 'true')) not in ('false', '0');
+  new.author_id := auth.uid();
+  new.author_name := coalesce((select nullif(btrim(display_name), '') from public.profiles where id = auth.uid()), 'Member');
+  new.author_email := null;
+  new.status := case when v_held then 'pending' else 'approved' end;
+  new.created_at := timezone('utc'::text, now());
+  return new;
+end;
+$$;
+
+drop trigger if exists comments_before_insert on public.comments;
+create trigger comments_before_insert
+  before insert on public.comments
+  for each row execute function public.comments_before_insert();
+revoke execute on function public.comments_before_insert() from public, anon, authenticated;
+
+-- A page or post is by whoever wrote it: without edit_others_posts, a new row is the caller's and an
+-- edit never moves it to someone else, so nobody publishes under another person's name.
+create or replace function public.content_pin_author()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or public.user_has_cap('edit_others_posts') then
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    new.author_id := auth.uid();
+  else
+    new.author_id := old.author_id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists pages_pin_author on public.pages;
+create trigger pages_pin_author
+  before insert or update on public.pages
+  for each row execute function public.content_pin_author();
+drop trigger if exists posts_pin_author on public.posts;
+create trigger posts_pin_author
+  before insert or update on public.posts
+  for each row execute function public.content_pin_author();
+revoke execute on function public.content_pin_author() from public, anon, authenticated;
+
 drop policy if exists "Moderators can manage comments" on public.comments;
 create policy "Moderators can manage comments"
   on public.comments for update to authenticated
@@ -618,10 +774,49 @@ create policy "Moderators and authors can delete comments"
   on public.comments for delete to authenticated
   using (public.user_has_cap('moderate_comments') or author_id = auth.uid());
 
--- Options stay publicly readable: the public site needs site_title and menu_links.
+-- Options stay publicly readable: the public site needs site_title and menu_links. The exceptions are
+-- the addresses in rwp_private_option(), read by settings managers (and shop managers, through the shop's
+-- own policy on shop_* names) and by servers with their own key. The names are kept in step with
+-- PRIVATE_OPTION_NAMES in src/lib/privateOptions.js.
+create or replace function public.rwp_private_option(p_name text)
+returns boolean language sql immutable set search_path = public as $$
+  select p_name in ('admin_email', 'rwp_account_emails_recipients', 'shop_admin_recipients', 'shop_stock_recipients');
+$$;
+grant execute on function public.rwp_private_option(text) to anon, authenticated;
+
 drop policy if exists "Allow public read access on options" on public.options;
 create policy "Allow public read access on options"
-  on public.options for select using (true);
+  on public.options for select
+  using (not public.rwp_private_option(option_name) or public.user_has_cap('manage_options'));
+
+-- Settings -> Emails used to keep its admin recipients inside the public rwp_account_emails JSON. They
+-- move to their own private option once, and leave the JSON. A named function, called below, because the
+-- automatic schema updater refuses bare row rewrites (server/schemaMigrate.mjs): this one moves a value and
+-- loses nothing, and is a no-op once done.
+create or replace function public.rwp_move_private_account_recipients()
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  v_raw text;
+  v_json jsonb;
+begin
+  select option_value into v_raw from public.options where option_name = 'rwp_account_emails';
+  begin
+    v_json := v_raw::jsonb;
+  exception when others then
+    v_json := null;
+  end;
+  if jsonb_typeof(v_json) = 'object' and v_json ? 'admin_recipients' then
+    if coalesce(btrim(v_json ->> 'admin_recipients'), '') <> '' then
+      insert into public.options (option_name, option_value)
+      values ('rwp_account_emails_recipients', btrim(v_json ->> 'admin_recipients'))
+      on conflict (option_name) do nothing;
+    end if;
+    update public.options set option_value = (v_json - 'admin_recipients')::text where option_name = 'rwp_account_emails';
+  end if;
+end;
+$$;
+revoke execute on function public.rwp_move_private_account_recipients() from public, anon, authenticated;
+select public.rwp_move_private_account_recipients();
 drop policy if exists "Allow authenticated full access on options" on public.options;
 drop policy if exists "Settings managers can write options" on public.options;
 create policy "Settings managers can write options"
@@ -3192,7 +3387,7 @@ alter table public.rwp_security_secrets add column if not exists anti_bot_secret
 
 alter table public.rwp_security_secrets drop constraint if exists rwp_security_secrets_size_check;
 alter table public.rwp_security_secrets add constraint rwp_security_secrets_size_check
-  check (char_length(anti_bot_secret_key) <= 400);
+  check (char_length(anti_bot_secret_key) <= 1000);
 
 insert into public.rwp_security_secrets (id) values (true) on conflict (id) do nothing;
 
@@ -3217,7 +3412,8 @@ begin
       message = 'Saving the CAPTCHA secret needs the “Manage settings” capability (Administrator), and your role does not have it.';
   end if;
   update public.rwp_security_secrets s set
-    anti_bot_secret_key = left(coalesce(p_payload->>'anti_bot_secret_key', s.anti_bot_secret_key), 400),
+    -- 1000: a key sealed with RWP_SECRET_BOX_KEY (server/securityRoutes.mjs) is longer than the 400 it can be.
+    anti_bot_secret_key = left(coalesce(p_payload->>'anti_bot_secret_key', s.anti_bot_secret_key), 1000),
     updated_by = auth.uid()
   where s.id;
   return public.rwp_security_secrets_status();

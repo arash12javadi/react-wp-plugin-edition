@@ -12,6 +12,8 @@
  */
 import { Hono, type Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
+import { bodyLimit } from 'hono/body-limit';
+import { publicErrorText } from '../../server/errorText.mjs';
 import {
   createServerDbAdapter,
   describeDbError,
@@ -39,10 +41,13 @@ import { registerLicenseLinkRoutes } from './licenseLink';
 import { registerSchemaUpdateRoutes } from './schemaUpdate';
 import { supabaseSchemaSql } from './schemaText';
 import { registerAiAssistRoutes } from './aiAssist';
+import { registerFirstRunRoutes } from './firstRun';
 import { applySchemaPrivileges } from '../../server/schemaPrivileges.mjs';
 import { recordCoreSchemaApplied } from '../../server/schemaMigrate.mjs';
 import { PLATFORM_SETTING_KEYS } from '../../server/integrationConfig.mjs';
 import { isSealedRowKey, plaintextSecrets } from '../../server/sealedRows.mjs';
+import { isPrivateOption } from '../lib/privateOptions.js';
+import { RuleDenied, isUnlistedTable, prepareWrite, readWithRules, type Caller } from './rowRules';
 
 export const app = new Hono();
 
@@ -57,8 +62,74 @@ export const app = new Hono();
  */
 app.onError((error, c) => {
   if (error instanceof HTTPException) return error.getResponse();
-  const message = error instanceof Error && error.message ? error.message : describeDbError(error);
+  console.error(`${c.req.method} ${new URL(c.req.url).pathname} failed:`, error);
+  const message = publicErrorText(error instanceof Error && error.message ? error.message : describeDbError(error));
   return c.json({ success: false, ok: false, error: message, message }, 500);
+});
+
+/**
+ * Request bodies are read into memory, so each has a ceiling: 2 MB for ordinary JSON, more for the
+ * routes that carry files (a media upload is base64, a plugin ZIP up to 25 MB). Over it: 413 before the
+ * body is read, not after the process has buffered it. Registered first, so the limiter below reads a
+ * body that is already bounded.
+ */
+const LARGE_BODY_ROUTES = /^\/api\/(?:media\/upload|admin\/plugins\/|plugins\/)/;
+app.use('/api/*', async (c, next) => {
+  const limit = LARGE_BODY_ROUTES.test(new URL(c.req.url).pathname) ? 40 * 1024 * 1024 : 2 * 1024 * 1024;
+  return bodyLimit({
+    maxSize: limit,
+    onError: (ctx) => ctx.json({ success: false, ok: false, error: `The request is larger than ${limit / 1024 / 1024} MB.` }, 413),
+  })(c, next);
+});
+
+/**
+ * A per-address ceiling on the API. On this engine every page read goes through /api/db/query, so the
+ * classic server's tiers (made for an API a page rarely calls) would throttle ordinary browsing; these
+ * are generous for a person and still stop a script hammering the database. In memory, per process.
+ * The address is the socket's, or X-Forwarded-For only with TRUST_PROXY=true; with neither known (a
+ * serverless host without TRUST_PROXY) nothing is counted, rather than putting every visitor in one bucket.
+ */
+const API_WINDOW_MS = 60_000;
+const API_LIMIT = 1200;
+const API_WRITE_LIMIT = 120;
+const apiHits = new Map<string, { count: number; resetAt: number }>();
+const apiAddress = (c: Context): string => {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  if ((env?.TRUST_PROXY || '').trim() === 'true') {
+    const forwarded = (c.req.header('x-forwarded-for') || '').split(',')[0].trim();
+    if (forwarded) return forwarded;
+  }
+  const incoming = (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming;
+  return incoming?.socket?.remoteAddress || '';
+};
+const overLimit = (key: string, limit: number, now: number): number => {
+  if (apiHits.size > 50_000) for (const [stale, entry] of apiHits) if (entry.resetAt <= now) apiHits.delete(stale);
+  const entry = apiHits.get(key);
+  if (!entry || entry.resetAt <= now) {
+    apiHits.set(key, { count: 1, resetAt: now + API_WINDOW_MS });
+    return 0;
+  }
+  entry.count += 1;
+  return entry.count > limit ? Math.ceil((entry.resetAt - now) / 1000) : 0;
+};
+app.use('/api/*', async (c, next) => {
+  const address = apiAddress(c);
+  if (!address) return next();
+  const now = Date.now();
+  // Every /api/db/query is a POST, reads included: its `action` says whether it writes.
+  const pathname = new URL(c.req.url).pathname;
+  const action = pathname === '/api/db/query'
+    ? String((await c.req.json().catch(() => ({})) as { action?: unknown }).action || '')
+    : '';
+  const write = pathname === '/api/db/query'
+    ? ['insert', 'update', 'upsert', 'delete', 'setOption', 'setSystemSetting', 'query', 'migrate'].includes(action)
+    : c.req.method !== 'GET' && c.req.method !== 'HEAD' && c.req.method !== 'OPTIONS';
+  const wait = overLimit(`all:${address}`, API_LIMIT, now) || (write ? overLimit(`write:${address}`, API_WRITE_LIMIT, now) : 0);
+  if (wait) {
+    c.header('Retry-After', String(wait));
+    return c.json({ success: false, ok: false, error: `Too many requests from this address. Try again in ${wait} seconds.` }, 429);
+  }
+  return next();
 });
 
 /**
@@ -312,6 +383,18 @@ app.post('/api/install-schema', async (c) => {
       return c.json({ error: health.message }, 400);
     }
 
+    // The same lock the Supabase path has: once this database says it is installed, nobody can re-run the
+    // installer against it — that would create a second administrator for whoever typed the email.
+    const alreadyInstalled = await db.getOption<unknown>('installed', null).catch(() => null);
+    if (alreadyInstalled === true || alreadyInstalled === 'true') {
+      await db.close().catch(() => undefined);
+      return c.json({ error: 'This site is already installed. The installer is locked. To start over, use Settings → Advanced → Reset Website.' }, 409);
+    }
+    // A running site's saved configuration is never rewritten from here: an empty database supplied by a
+    // stranger would otherwise become the database this site serves.
+    const running = await getRuntimeConfig();
+    const keepRunningConfig = running.installed === true;
+
     await runCoreMigrations(db);
     const fullConfig: RuntimeConfig = { ...config, jwtSecret: config.jwtSecret || randomSecret(), installed: true };
     const auth = await createServerAuthAdapter(fullConfig, db);
@@ -345,6 +428,16 @@ app.post('/api/install-schema', async (c) => {
     if (config.s3 && Object.values(config.s3).some(Boolean)) await db.setSystemSetting('s3', config.s3);
     await db.close().catch(() => undefined);
 
+    if (saveSettings && keepRunningConfig) {
+      return c.json({
+        success: true,
+        mode: 'persistent',
+        installed: true,
+        env: buildEnvString(fullConfig),
+        admin,
+        warning: 'This server already runs an installed site, so its saved configuration was left unchanged. To move it to another database, edit data/react-wp-config.json on the server and restart.',
+      });
+    }
     if (saveSettings) {
       await writeConfigFile({ ...fullConfig, installed: true });
       // Refresh the running process's in-memory config so /api/install/check and every API handler
@@ -411,10 +504,11 @@ async function confirmAdministrator(
 }
 
 /** A cryptographically random JWT secret for a fresh universal install. */
+/** 32 random bytes as hex, for JWT_SECRET. Never Math.random: this signs every session. */
 function randomSecret(): string {
-  const crypto = globalThis.crypto as { randomUUID?: () => string } | undefined;
-  if (typeof crypto?.randomUUID === 'function') return `${crypto.randomUUID()}${crypto.randomUUID()}`;
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 // `supabaseSchemaSql()` — the inlined `__RWP_SCHEMA_SQL__` text, or the file on a persistent host — lives in
@@ -595,29 +689,85 @@ async function serverConfig(): Promise<RuntimeConfig> {
 
 // -- Universal authentication -------------------------------------------------
 
+/** The roles a self-registered account may get: the list `handle_new_user` accepts on Supabase. */
+const SELF_SIGNUP_ROLES = ['subscriber', 'contributor', 'author', 'editor'];
+
+// Sign-in and sign-up throttles. This server has no rate limiter of its own (server.mjs's middleware only
+// runs on the classic host), and these are the two routes a password guesser or an account farm uses.
+// In memory, per process: a serverless host gets a separate budget per instance, which still slows a guesser.
+const AUTH_WINDOW_MS = 15 * 60_000;
+const authAttempts = new Map<string, number[]>();
+const authAttemptsLeft = (key: string, limit: number, now = Date.now()): boolean => {
+  const recent = (authAttempts.get(key) || []).filter((time) => now - time < AUTH_WINDOW_MS);
+  if (recent.length) authAttempts.set(key, recent);
+  else authAttempts.delete(key);
+  return recent.length < limit;
+};
+const recordAuthAttempt = (key: string, now = Date.now()): void => {
+  if (authAttempts.size > 20_000) {
+    for (const [stale, times] of authAttempts) if (!times.some((time) => now - time < AUTH_WINDOW_MS)) authAttempts.delete(stale);
+  }
+  authAttempts.set(key, [...(authAttempts.get(key) || []), now]);
+};
+/** The caller's address, only when a trusted proxy says it (otherwise anyone picks their own bucket). */
+const callerAddress = (c: Context): string => {
+  const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
+  if ((env?.TRUST_PROXY || '').trim() !== 'true') return '';
+  return (c.req.header('x-forwarded-for') || '').split(',')[0].trim().slice(0, 64);
+};
+const throttledAnswer = (c: Context) =>
+  c.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, 429);
+
 app.post('/api/auth/signin', async (c) => {
   const body = await c.req.json().catch(() => ({}));
+  const email = (str(body.email) || '').toLowerCase();
+  const address = callerAddress(c);
+  const keys = [`signin:${email}:${address}`, ...(address ? [`signin-ip:${address}`] : [])];
+  if (!authAttemptsLeft(keys[0], 10) || (keys[1] && !authAttemptsLeft(keys[1], 30))) return throttledAnswer(c);
+  let db: DBAdapter | null = null;
   try {
     const config = await serverConfig();
-    const db = await createServerDbAdapter(config);
+    db = await createServerDbAdapter(config);
     const auth = await createServerAuthAdapter(config, db);
-    const session = await auth.signIn(str(body.email) || '', str(body.password) || '');
+    const session = await auth.signIn(email, str(body.password) || '');
     return c.json({ token: session.accessToken, user: session.user });
   } catch (error) {
+    keys.forEach((key) => recordAuthAttempt(key));
     return c.json({ error: describeDbError(error) }, 401);
+  } finally {
+    await closeAdapter(db);
   }
 });
 
+/**
+ * Self-registration. The role is never read from the request: it is the `default_user_role` option
+ * (Settings → Accounts), limited to the roles above, and the route is closed while "Anyone can register"
+ * is off. The installer creates the first administrator itself and never comes through here.
+ */
 app.post('/api/auth/signup', async (c) => {
   const body = await c.req.json().catch(() => ({}));
+  const email = (str(body.email) || '').toLowerCase();
+  const address = callerAddress(c);
+  if (!authAttemptsLeft(`signup:${email}`, 3) || (address && !authAttemptsLeft(`signup-ip:${address}`, 10))) return throttledAnswer(c);
+  recordAuthAttempt(`signup:${email}`);
+  if (address) recordAuthAttempt(`signup-ip:${address}`);
+  let db: DBAdapter | null = null;
   try {
     const config = await serverConfig();
-    const db = await createServerDbAdapter(config);
+    db = await createServerDbAdapter(config);
+    const open = await db.getOption<unknown>('users_can_register', true).catch(() => true);
+    if (open === false || open === 0 || ['false', '0'].includes(String(open).trim())) {
+      return c.json({ error: 'This site is not accepting new accounts right now.' }, 403);
+    }
+    const configured = String(await db.getOption<unknown>('default_user_role', 'subscriber').catch(() => 'subscriber') ?? '');
+    const role = SELF_SIGNUP_ROLES.includes(configured) ? configured : 'subscriber';
     const auth = await createServerAuthAdapter(config, db);
-    const result = await auth.signUp(str(body.email) || '', str(body.password) || '', str(body.role) || 'subscriber');
+    const result = await auth.signUp(email, str(body.password) || '', role);
     return c.json({ user: result.user, session: result.session });
   } catch (error) {
     return c.json({ error: describeDbError(error) }, 400);
+  } finally {
+    await closeAdapter(db);
   }
 });
 
@@ -641,32 +791,79 @@ app.post('/api/auth/signout', async (c) => {
 
 // -- Media storage ------------------------------------------------------------
 
+/**
+ * The signed-in caller behind the request's bearer token, or null. Used by routes outside
+ * `/api/db/query` that need the same identity and role.
+ */
+async function callerFrom(c: Context, config: RuntimeConfig, db: DBAdapter): Promise<Caller> {
+  const token = (c.req.header('Authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!token) return { id: null, role: null };
+  try {
+    const user = await (await createServerAuthAdapter(config, db)).authenticate(token);
+    return user ? { id: String(user.id), role: roleOf(user.role) } : { id: null, role: null };
+  } catch {
+    return { id: null, role: null };
+  }
+}
+
+/**
+ * What may be stored on this site's own disk or bucket, by declared type, and the extension it gets.
+ * Uploads are served from the site's own address, so anything a browser would run as a page (HTML,
+ * SVG, XML, JavaScript) is refused outright, and the name is always the server's choice.
+ */
+const MEDIA_TYPES: Record<string, string> = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/avif': 'avif',
+  'application/pdf': 'pdf', 'video/mp4': 'mp4', 'video/webm': 'webm', 'audio/mpeg': 'mp3', 'audio/ogg': 'ogg',
+};
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024;
+
 app.post('/api/media/upload', async (c) => {
   const body = await c.req.json().catch(() => ({}));
-  const key = str(body.key);
   const dataBase64 = str(body.dataBase64);
-  const contentType = str(body.contentType) || 'application/octet-stream';
-  if (!key || !dataBase64) return c.json({ error: 'key and dataBase64 are required.' }, 400);
+  const contentType = (str(body.contentType) || '').toLowerCase();
+  const extension = MEDIA_TYPES[contentType];
+  if (!dataBase64) return c.json({ error: 'dataBase64 is required.' }, 400);
+  if (!extension) return c.json({ error: `"${contentType || 'unknown'}" files cannot be uploaded here. Allowed: ${Object.keys(MEDIA_TYPES).join(', ')}.` }, 415);
+  if (dataBase64.length > Math.ceil(MAX_MEDIA_BYTES / 3) * 4) return c.json({ error: 'Files may be at most 25 MB.' }, 413);
+  let db: DBAdapter | null = null;
   try {
     const config = await serverConfig();
-    const storage = createStorageAdapter(config);
+    db = await createServerDbAdapter(config);
+    const caller = await callerFrom(c, config, db);
+    if (!caller.id) return c.json({ error: 'Sign in to upload files.' }, 401);
+    if (!roleHas(caller.role, 'upload_files')) return c.json({ error: 'Your role cannot upload files; the upload_files capability is required.' }, 403);
     const bytes = Uint8Array.from(atob(dataBase64), (ch) => ch.charCodeAt(0));
-    const result = await storage.putFile(key, bytes, contentType);
-    return c.json({ url: result.url });
+    const base = (str(body.key) || 'file').split('/').pop()!.replace(/\.[^.]*$/, '').toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'file';
+    const key = `${caller.id}/${crypto.randomUUID()}-${base}.${extension}`;
+    const result = await createStorageAdapter(config).putFile(key, bytes, contentType);
+    return c.json({ url: result.url, key });
   } catch (error) {
     return c.json({ error: describeDbError(error) }, 500);
+  } finally {
+    await closeAdapter(db);
   }
 });
 
-app.delete('/api/media/:key', async (c) => {
-  const key = c.req.param('key');
+app.delete('/api/media/:key{.+}', async (c) => {
+  const key = decodeURIComponent(c.req.param('key'));
+  let db: DBAdapter | null = null;
   try {
     const config = await serverConfig();
-    const storage = createStorageAdapter(config);
-    await storage.deleteFile(key);
+    db = await createServerDbAdapter(config);
+    const caller = await callerFrom(c, config, db);
+    if (!caller.id) return c.json({ error: 'Sign in to delete files.' }, 401);
+    if (!roleHas(caller.role, 'upload_files')) return c.json({ error: 'Your role cannot delete files; the upload_files capability is required.' }, 403);
+    // Keys are `<uploader id>/…` (see the upload route): yours, or anyone's with edit_others_posts.
+    if (!key.startsWith(`${caller.id}/`) && !roleHas(caller.role, 'edit_others_posts')) {
+      return c.json({ error: 'That file was uploaded by someone else.' }, 403);
+    }
+    await createStorageAdapter(config).deleteFile(key);
     return c.json({ success: true });
   } catch (error) {
     return c.json({ error: describeDbError(error) }, 500);
+  } finally {
+    await closeAdapter(db);
   }
 });
 
@@ -703,6 +900,8 @@ registerAccountEmailRoutes(app);
 registerDeploymentRoutes(app);
 registerLicenseLinkRoutes(app);
 registerSchemaUpdateRoutes(app);
+// First-Run Setup of a site launched with [react_wp_auto_installer]: schema + administrator from a signed claim.
+registerFirstRunRoutes(app, { promoteAdmin: promoteSupabaseAdmin });
 
 // -- The core AI assistant -----------------------------------------------------
 // The status read and the one rewrite, at the path the shared module owns. Mounted here rather than in
@@ -724,11 +923,10 @@ const ADMIN_ACTIONS = new Set(['query', 'migrate']);
 const SENSITIVE_READ_TABLES = new Set(['rwp_users']);
 /** Tables only a settings manager may read: they can hold secrets, so they are never public. */
 const PRIVILEGED_READ_TABLES = new Set(['system_settings']);
-/** Tables an unauthenticated visitor may write to (WordPress-style anonymous comments). */
-const PUBLIC_WRITE_TABLES = new Set(['comments']);
 /**
- * The capability a table needs for its writes. Tables that are absent only require a signed-in
- * session (a subscriber maintaining their own bookmarks or profile row, for example).
+ * The capability a table needs for its writes. The tables whose rows belong to someone (pages, posts,
+ * comments, media, profiles, profile_details, bookmarks) are narrowed to the caller's own rows by
+ * `prepareWrite` (src/server/rowRules.ts); a table named nowhere needs manage_options.
  */
 const WRITE_CAPABILITIES: Record<string, Capability> = {
   options: 'manage_options',
@@ -746,7 +944,7 @@ const WRITE_CAPABILITIES: Record<string, Capability> = {
   categories: 'manage_categories',
   media: 'upload_files',
   media_folders: 'upload_files',
-  comments: 'moderate_comments',
+  schema_migrations: 'manage_options',
 };
 
 /** Narrows any untrusted role string (profiles.role, a JWT claim) to a known role, or null. */
@@ -872,19 +1070,21 @@ function authorizeRequest(action: string, body: Record<string, unknown>, role: U
     return { status: role ? 403 : 401, message: 'Changing system settings requires the manage_options capability.' };
   }
 
-  if (ADMIN_ACTIONS.has(action)) {
+  if (ADMIN_ACTIONS.has(action) || action === 'setOption') {
     if (roleHas(role, 'manage_options')) return null;
     return { status: role ? 403 : 401, message: 'This action requires the manage_options capability.' };
   }
 
-  // Every remaining action is a write.
-  if (role === null) {
-    if (action === 'insert' && table && PUBLIC_WRITE_TABLES.has(table)) return null;
-    return { status: 401, message: 'Sign in to change this site’s data.' };
-  }
-  const capability = table ? WRITE_CAPABILITIES[table] : undefined;
+  // Every remaining action is a write. Visitors who are not signed in write nothing (comments included,
+  // exactly as on Supabase).
+  if (role === null) return { status: 401, message: 'Sign in to change this site’s data.' };
+  const capability = table ? WRITE_CAPABILITIES[table] ?? (isUnlistedTable(table) ? 'manage_options' : undefined) : 'manage_options';
   if (capability && !roleHas(role, capability)) {
     return { status: 403, message: `Your role cannot change "${table}"; the ${capability} capability is required.` };
+  }
+  // Super Admin is above Administrator: only a Super Admin hands it out (profiles_guard_role on Supabase).
+  if ((table === 'profiles' || table === 'rwp_users') && role !== 'super_admin' && writtenRows(body).some((row) => row.role === 'super_admin')) {
+    return { status: 403, message: 'Only a Super Admin can give someone the Super Admin role.' };
   }
   // The platform owner's three rows, which manage_options alone does not reach. A write has to name the
   // key it changes: one addressed by id could be any row, and this cannot tell which.
@@ -900,15 +1100,24 @@ function authorizeRequest(action: string, body: Record<string, unknown>, role: U
   return null;
 }
 
-/** Drops columns a signed-in user must not set on their own row (prevents role escalation). */
-function stripPrivilegedColumns(table: string, body: Record<string, unknown>, role: UserRole | null): void {
-  if (table !== 'profiles' || roleHas(role, 'edit_users')) return;
-  for (const key of ['patch', 'rows'] as const) {
+/** The row objects a write carries, in `patch` or `rows`. */
+function writtenRows(body: Record<string, unknown>): Array<Record<string, unknown>> {
+  return (['patch', 'rows'] as const).flatMap((key) => {
     const value = body[key];
     const list = Array.isArray(value) ? value : value ? [value] : [];
-    for (const row of list) {
-      if (row && typeof row === 'object') delete (row as Record<string, unknown>).role;
-    }
+    return list.filter((row): row is Record<string, unknown> => Boolean(row) && typeof row === 'object');
+  });
+}
+
+/**
+ * Drops columns a signed-in user must not set on their own row: the role (escalation) and the email,
+ * which other screens show as the account's address and which only the sign-in system may change.
+ */
+function stripPrivilegedColumns(table: string, body: Record<string, unknown>, role: UserRole | null): void {
+  if (table !== 'profiles' || roleHas(role, 'edit_users')) return;
+  for (const row of writtenRows(body)) {
+    delete row.role;
+    delete row.email;
   }
 }
 
@@ -1002,10 +1211,23 @@ app.post('/api/db/query', async (c) => {
     const denial = authorizeRequest(action, body, role);
     if (denial) return c.json({ error: { message: denial.message } }, denial.status);
 
+    const caller: Caller = { id: user ? String(user.id) : null, role };
+    // The rows each caller may read or change: Supabase's RLS, for a database that has none.
+    if ((action === 'select' || action === 'selectOne') && table) {
+      return c.json({ data: await readWithRules(opened, action, table, (body.filter as DbFilter | undefined) ?? {}, caller) });
+    }
+    if (action === 'getOption' && isPrivateOption(body.name) && !roleHas(role, 'manage_options')) {
+      return c.json({ data: body.fallback ?? null });
+    }
+    if (['insert', 'update', 'upsert', 'delete'].includes(action) && table) {
+      await prepareWrite(opened, action, table, body, caller);
+    }
+
     stripPrivilegedColumns(table ?? '', body, role);
     const data = await executeDbAction(opened, action, body);
     return c.json({ data });
   } catch (error) {
+    if (error instanceof RuleDenied) return c.json({ error: { message: error.message } }, error.status);
     return c.json({ error: { message: describeDbError(error) } }, 500);
   } finally {
     await closeAdapter(db);

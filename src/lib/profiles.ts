@@ -33,6 +33,25 @@ export const fetchProfile = async (userId: string): Promise<Profile | null> => {
   return data ? { ...data, role: toRole(data.role) } as Profile : null;
 };
 
+export interface ProfileName {
+  id: string;
+  display_name: string;
+  avatar_url: string | null;
+}
+
+/**
+ * Display names and avatars for other people. `profiles` is readable only for your own row (or with
+ * list_users), so anything that shows someone else's name asks rwp_profile_names. Signed-out visitors
+ * and a database without the function get an empty list; callers fall back to their own label.
+ */
+export const profileNames = async (ids: Array<string | null | undefined>): Promise<ProfileName[]> => {
+  const wanted = [...new Set(ids.filter((id): id is string => Boolean(id)))].slice(0, 500);
+  if (!wanted.length) return [];
+  const { data, error } = await client.rpc('rwp_profile_names', { p_ids: wanted });
+  if (error || !Array.isArray(data)) return [];
+  return data as ProfileName[];
+};
+
 export const fetchProfiles = async (): Promise<Profile[]> => {
   const { data, error } = await client
     .from('profiles')

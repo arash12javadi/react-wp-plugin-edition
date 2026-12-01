@@ -4,6 +4,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 // the Hono app run the same modules.
 import { authorizeImageKitUpload } from '../server/media.mjs';
 import { readMediaStorageSettings } from '../server/integrationSettings.mjs';
+import { databaseUrlFrom, dbTypeNameFrom, supabasePublishableKeyFrom, supabaseUrlFrom } from '../src/lib/envNames.js';
 
 /**
  * ImageKit uploads cannot be signed in the browser: the signature needs the private key.
@@ -15,10 +16,10 @@ import { readMediaStorageSettings } from '../server/integrationSettings.mjs';
  */
 async function imagekitPrivateKey(): Promise<{ key: string; reason: string }> {
   const media = await readMediaStorageSettings({
-    databaseUrl: process.env.DATABASE_URL || process.env.SUPABASE_DB_URL,
-    dbType: process.env.DB_TYPE || process.env.VITE_DB_TYPE,
-    supabaseUrl: process.env.VITE_SUPABASE_URL,
-    supabaseKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY,
+    databaseUrl: databaseUrlFrom(process.env) || process.env.DATABASE_URL,
+    dbType: dbTypeNameFrom(process.env),
+    supabaseUrl: supabaseUrlFrom(process.env),
+    supabaseKey: supabasePublishableKeyFrom(process.env),
     env: process.env,
   });
   if (media.credentials.imagekit.privateKey) return { key: media.credentials.imagekit.privateKey, reason: '' };
@@ -35,8 +36,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const supabaseUrl = process.env.VITE_SUPABASE_URL;
-  const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  const supabaseUrl = supabaseUrlFrom(process.env);
+  const supabaseKey = supabasePublishableKeyFrom(process.env);
   if (!supabaseUrl || !supabaseKey) {
     return res.status(501).json({ error: 'Supabase environment variables are not configured on this deployment.' });
   }

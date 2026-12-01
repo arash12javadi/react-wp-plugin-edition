@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { describeDbError, client } from './db';
 import { loginHref } from './account';
+import { profileNames } from './profiles';
 import type { AppSettings } from './appSettings';
 
 /**
@@ -532,15 +533,18 @@ export const fetchMyFollows = async (): Promise<{ users: Array<{ id: string; nam
   const uid = session.session?.user.id;
   if (!uid) return { users: [], categories: [] };
   const [users, categories] = await Promise.all([
-    supabase.from('follows').select('following_id, profiles!follows_following_id_fkey(display_name)').eq('follower_id', uid),
+    supabase.from('follows').select('following_id').eq('follower_id', uid),
     supabase.from('taxonomy_follows').select('category_id, categories(name, slug)').eq('user_id', uid),
   ]);
   if (users.error) throw new Error(explainEngagementError(users.error));
   if (categories.error) throw new Error(explainEngagementError(categories.error));
-  type UserRow = { following_id: string; profiles: { display_name: string | null } | null };
+  type UserRow = { following_id: string };
   type CategoryRow = { category_id: string; categories: { name: string; slug: string } | null };
+  const followed = ((users.data || []) as unknown as UserRow[]).map((row) => row.following_id);
+  // Names through rwp_profile_names: profiles itself is readable only for your own row.
+  const names = new Map((await profileNames(followed)).map((row) => [row.id, row.display_name]));
   return {
-    users: ((users.data || []) as unknown as UserRow[]).map((row) => ({ id: row.following_id, name: row.profiles?.display_name || 'Author' })),
+    users: followed.map((id) => ({ id, name: names.get(id) || 'Author' })),
     categories: ((categories.data || []) as unknown as CategoryRow[]).filter((row) => row.categories)
       .map((row) => ({ id: row.category_id, name: row.categories!.name, slug: row.categories!.slug })),
   };

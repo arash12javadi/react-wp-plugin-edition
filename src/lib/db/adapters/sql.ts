@@ -241,12 +241,29 @@ function orderClause(order: DbOrder, dialect: SqlDialect): string {
   return `${quoted} is null ${order.nullsFirst ? 'desc' : 'asc'}, ${quoted} ${direction}`;
 }
 
+const COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,62}$/;
+
+/**
+ * A `columns` string (`'*'`, `'id,title'`) as SQL: `*` or each name quoted. Anything else — an
+ * expression, a sub-select, an alias — is refused, because the list reaches this builder from
+ * `POST /api/db/query`, where a visitor writes it.
+ */
+export function columnList(columns: string | undefined, dialect: SqlDialect): string {
+  const names = String(columns ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  if (!names.length || (names.length === 1 && names[0] === '*')) return '*';
+  return names.map((name) => {
+    if (name === '*') return '*';
+    if (!COLUMN_NAME.test(name)) throw new Error(`"${name.slice(0, 40)}" is not a column name. Ask for plain columns, e.g. "id,title".`);
+    return dialect.quote(name);
+  }).join(', ');
+}
+
 /** Builds `SELECT cols FROM t [WHERE …] [ORDER BY …] [LIMIT …] [OFFSET …]`. */
 export function buildSelect(table: string, filter: DbFilter, dialect: SqlDialect): BuiltQuery {
   const params: DbValue[] = [];
   const conditions = buildConditions(filter, dialect, params);
 
-  let sql = `select ${filter.columns || '*'} from ${dialect.quote(table)}`;
+  let sql = `select ${columnList(filter.columns, dialect)} from ${dialect.quote(table)}`;
   if (conditions.length) sql += ` where ${conditions.join(' and ')}`;
   const orders = (filter.orderBy ?? []).map((order) => orderClause(order, dialect));
   if (orders.length) sql += ` order by ${orders.join(', ')}`;

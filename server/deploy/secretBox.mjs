@@ -157,5 +157,25 @@ export function secretFingerprint(secret) {
   return `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}`;
 }
 
+/** True for a `v1.<iv>.<tag>.<ciphertext>` envelope this module wrote. */
+export const isSealedSecret = (value) => /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*$/.test(String(value || ''));
+
+/**
+ * Sealed when this installation has `RWP_SECRET_BOX_KEY`, unchanged when it does not: for credentials
+ * that sites have always been able to save without the key (chat tokens, the CAPTCHA secret), so the
+ * key adds protection where it is set and breaks nothing where it is not. Empty stays empty.
+ */
+export function sealIfConfigured(plaintext, { env = globalThis.process?.env || {} } = {}) {
+  const value = typeof plaintext === 'string' ? plaintext : '';
+  if (!value || !secretBoxEnabled(env)) return value;
+  return sealSecret(value, { env });
+}
+
+/** The plaintext of a value that may be sealed or (written before sealing existed) plain. */
+export function openIfSealed(value, { env = globalThis.process?.env || {} } = {}) {
+  const text = typeof value === 'string' ? value : '';
+  return isSealedSecret(text) ? openSecret(text, { env }) : text;
+}
+
 /** Generates a key an operator can paste into the environment. Used by a CLI, never by a request. */
 export const generateSecretBoxKey = () => randomBytes(KEY_BYTES).toString('base64');

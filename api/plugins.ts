@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 // Shared .mjs helper, typed from its JSDoc; server.mjs runs the same module.
 import { handlePluginRequest, resolveOrigin } from '../server/plugins.mjs';
+import { supabasePublishableKeyFrom, supabaseUrlFrom } from '../src/lib/envNames.js';
 
 /** vercel.json rewrites /api/plugins/<path> here as ?__path=<path>. */
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -21,8 +22,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     rawBody: Buffer.concat(chunks),
     supabase: {
       // Empty strings when the deployment has no Supabase project: the handler answers 501 for both.
-      url: process.env.VITE_SUPABASE_URL || '',
-      publishableKey: process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || '',
+      url: supabaseUrlFrom(process.env),
+      publishableKey: supabasePublishableKeyFrom(process.env),
     },
     origin: resolveOrigin(req.headers),
   });

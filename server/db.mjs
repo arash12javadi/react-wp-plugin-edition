@@ -16,6 +16,7 @@
  * below strips it out of driver messages, which quote the connection string on failure.
  */
 import { Client } from 'pg';
+import { databaseUrlFrom, dbTypeNameFrom } from '../src/lib/envNames.js';
 
 /** Substituted into a connection string copied from the Supabase dashboard, which ships placeholders. */
 const fillPassword = (value, password) => value
@@ -31,17 +32,16 @@ export const projectRefFromUrl = (supabaseUrl) => {
 /**
  * The connection string this server already holds, or ''.
  *
- * `DATABASE_URL` is read only for a Postgres/Supabase backend, because it is also the generic name
- * server/autoSetup.mjs fills with a sqlite file path — the same refusal server/integrationSettings.mjs
+ * `DATABASE_URL` first, then `SUPABASE_DB_URL` and the Vercel Marketplace's `POSTGRES_URL*` names, with a
+ * session-mode (port 5432) connection preferred over the transaction pooler (`databaseUrlFrom` in
+ * src/lib/envNames.js). Read only for a Postgres/Supabase backend, because `DATABASE_URL` is also the
+ * generic name a SQLite site fills with a file path — the same refusal server/integrationSettings.mjs
  * makes before it hands a URL to `pg`.
  */
 function envConnectionString() {
-  const fromEnv = (process.env.SUPABASE_DB_URL || '').trim();
-  if (fromEnv) return fromEnv;
-  const type = String(process.env.DB_TYPE || process.env.VITE_DB_TYPE || '').toLowerCase();
+  const type = dbTypeNameFrom(process.env).toLowerCase();
   if (type && type !== 'postgres' && type !== 'supabase') return '';
-  const generic = (process.env.DATABASE_URL || '').trim();
-  return /^postgres(ql)?:\/\//i.test(generic) ? generic : '';
+  return databaseUrlFrom(process.env);
 }
 
 /**

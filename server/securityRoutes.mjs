@@ -28,6 +28,8 @@
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { resolveConnectionString, withClient } from './db.mjs';
+import { sessionSecretFrom } from '../src/lib/envNames.js';
+import { sealIfConfigured } from './deploy/secretBox.mjs';
 import {
   antiBotSecret, refreshSecuritySettings, securitySettings, securityStatus,
 } from './middleware/securitySettings.mjs';
@@ -50,12 +52,11 @@ export class SecurityError extends Error {
 /** The cookie name. Read by pageCache (any cookie disables caching) and by the session endpoints. */
 const SESSION_COOKIE = 'rwp_session';
 const sessionSecret = () => {
-  // Derived from whatever long-lived server secret this install has, so the cookie survives a
-  // restart and a second Node process behind a load balancer validates the same cookies. Falling
-  // back to the publishable key would be pointless (it is public), so without a secret the cookie
-  // is refused rather than signed with something guessable.
-  const material = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SESSION_COOKIE_SECRET || '').trim();
-  return material || '';
+  // SESSION_COOKIE_SECRET, then JWT_SECRET, then the Supabase secret key (src/lib/envNames.js), so the
+  // cookie survives a restart and a second Node process behind a load balancer validates the same
+  // cookies. Falling back to the publishable key would be pointless (it is public), so without a secret
+  // the cookie is refused rather than signed with something guessable.
+  return sessionSecretFrom(process.env);
 };
 
 const readCookie = (headers, name) => {
@@ -286,7 +287,7 @@ function readSession(request) {
  * the mechanism cannot deliver.
  */
 async function revokeSessions(config, headers, body) {
-  await requireAdministrator(config, headers);
+  const caller = await requireAdministrator(config, headers);
   const userId = String(body?.user_id || '').trim();
   if (!/^[0-9a-f-]{36}$/i.test(userId)) {
     throw new SecurityError(400, 'Send { "user_id": "<the account\'s uuid>" }.');
@@ -295,6 +296,13 @@ async function revokeSessions(config, headers, body) {
   if (!resolved.ok) throw new SecurityError(resolved.status, resolved.error);
 
   const result = await withClient(resolved.url, async (client) => {
+    // Super Admin sits above Administrator, as profiles_guard_role does for roles.
+    if (caller.role !== 'super_admin') {
+      const target = await client.query('select role from public.profiles where id = $1', [userId]);
+      if (target.rows?.[0]?.role === 'super_admin') {
+        throw new SecurityError(403, 'Only a Super Admin can sign a Super Admin out everywhere.');
+      }
+    }
     const sessions = await client.query('delete from auth.sessions where user_id = $1', [userId]);
     // Older GoTrue schemas keep refresh tokens without a session row; revoking them by hand covers
     // an install that predates auth.sessions.
@@ -378,6 +386,30 @@ export async function handleSecurityRequest({ method, pathname, headers, body, c
       await requireCapability(config, headers, 'manage_options');
       await refreshSecuritySettings();
       return { status: 200, headers: { 'Cache-Control': 'no-store' }, body: securityStatus() };
+    }
+    // Settings → Security, CAPTCHA secret: sealed with RWP_SECRET_BOX_KEY (when set) before it is stored,
+    // then saved through rwp_security_save_secrets with the administrator's own token, so the database
+    // still decides who may save it. The answer is the set/not-set status, never the value.
+    if (pathname === '/api/security/secrets') {
+      if (method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } };
+      const auth = await requireCapability(config, headers, 'manage_options');
+      const raw = typeof body?.anti_bot_secret_key === 'string' ? body.anti_bot_secret_key.trim() : '';
+      if (raw.length > 400) throw new SecurityError(400, 'That does not look like a CAPTCHA secret key: it is longer than 400 characters.');
+      let stored;
+      try {
+        stored = sealIfConfigured(raw);
+      } catch (error) {
+        throw new SecurityError(503, error instanceof Error ? error.message : 'RWP_SECRET_BOX_KEY is invalid.');
+      }
+      const response = await fetch(`${auth.baseUrl}/rest/v1/rpc/rwp_security_save_secrets`, {
+        method: 'POST',
+        headers: { apikey: auth.apikey, Authorization: `Bearer ${auth.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_payload: { anti_bot_secret_key: stored } }),
+      });
+      const answer = await response.json().catch(() => null);
+      if (!response.ok) throw new SecurityError(response.status === 403 ? 403 : 502, answer?.message || `Saving the secret failed (HTTP ${response.status}).`);
+      await refreshSecuritySettings();
+      return { status: 200, headers: { 'Cache-Control': 'no-store' }, body: answer };
     }
     if (pathname === '/api/security/cache/purge') {
       if (method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } };

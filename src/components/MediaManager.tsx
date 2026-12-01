@@ -128,7 +128,11 @@ export default function MediaManager({ onSelect, onSelectMany, onClose, heading 
   useEffect(() => {
     // Surfaced up front rather than only when a delete fails, so orphaned files at the
     // provider are not discovered after the fact.
-    fetch('/api/media-config')
+    // With the session token: the server explains a misconfiguration only to a signed-in caller.
+    client.auth.getSession()
+      .then(({ data }) => fetch('/api/media-config', {
+        headers: data.session?.access_token ? { Authorization: `Bearer ${data.session.access_token}` } : {},
+      }))
       .then((response) => (response.ok ? response.json() : null))
       .then(setDeleteSupport)
       .catch(() => setDeleteSupport(null));

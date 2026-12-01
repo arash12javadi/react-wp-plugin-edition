@@ -9,8 +9,8 @@
  */
 import { client, getOption, updateOption } from './db';
 import {
-  ACCOUNT_EMAILS_OPTION, AUTH_CONFIRM_PATH, defaultAccountEmailSettings, normalizeAccountEmailSettings,
-  serializeAccountEmailSettings,
+  ACCOUNT_EMAILS_OPTION, ACCOUNT_EMAIL_RECIPIENTS_OPTION, AUTH_CONFIRM_PATH, defaultAccountEmailSettings,
+  normalizeAccountEmailSettings, serializeAccountEmailSettings,
 } from './accountEmails.js';
 import { fillPlaceholders } from './emailTemplate.js';
 import { purgePageCacheQuietly } from './security';
@@ -20,18 +20,29 @@ export type AccountEmailTemplate = AccountEmailSettings['templates'][string];
 
 let cached: Promise<AccountEmailSettings> | null = null;
 
-/** The stored settings over the defaults. A read failure answers the defaults: a form must still work. */
+/**
+ * The stored settings over the defaults. A read failure answers the defaults: a form must still work.
+ * The admin recipients come from their own private option, which only a settings manager can read, so
+ * only the admin screen's forced load asks for them; the public forms never need them.
+ */
 export const loadAccountEmailSettings = (force = false): Promise<AccountEmailSettings> => {
   if (!cached || force) {
-    cached = getOption<string>(ACCOUNT_EMAILS_OPTION, '')
-      .then((value) => normalizeAccountEmailSettings(value || {}))
+    cached = Promise.all([
+      getOption<string>(ACCOUNT_EMAILS_OPTION, ''),
+      force ? getOption<string>(ACCOUNT_EMAIL_RECIPIENTS_OPTION, '').catch(() => '') : Promise.resolve(''),
+    ])
+      .then(([value, recipients]) => {
+        const settings = normalizeAccountEmailSettings(value || {});
+        return { ...settings, admin_recipients: String(recipients || '').trim() || settings.admin_recipients };
+      })
       .catch(() => normalizeAccountEmailSettings(defaultAccountEmailSettings));
   }
   return cached;
 };
 
 export const saveAccountEmailSettings = async (settings: AccountEmailSettings): Promise<void> => {
-  const saved = await updateOption(ACCOUNT_EMAILS_OPTION, serializeAccountEmailSettings(settings));
+  const saved = await updateOption(ACCOUNT_EMAILS_OPTION, serializeAccountEmailSettings(settings))
+    && await updateOption(ACCOUNT_EMAIL_RECIPIENTS_OPTION, String(settings.admin_recipients || '').trim());
   if (!saved) throw new Error('The email settings could not be saved. Check that your role can manage settings.');
   cached = null;
   await purgePageCacheQuietly();

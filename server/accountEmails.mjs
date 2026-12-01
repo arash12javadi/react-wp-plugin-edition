@@ -27,8 +27,10 @@
  * Returns null for anything it does not own, like the other shared route modules.
  */
 import { createHash } from 'node:crypto';
+import { siteUrlFrom, supabaseSecretKeyFrom } from '../src/lib/envNames.js';
 import {
-  ACCOUNT_EMAILS_OPTION, AUTH_CONFIRM_PATH, accountEmailDefinitions, normalizeAccountEmailSettings,
+  ACCOUNT_EMAILS_OPTION, ACCOUNT_EMAIL_RECIPIENTS_OPTION, AUTH_CONFIRM_PATH, MIN_PASSWORD_LENGTH, accountEmailDefinitions,
+  normalizeAccountEmailSettings,
 } from '../src/lib/accountEmails.js';
 import { renderEmailTemplate } from '../src/lib/emailTemplate.js';
 import { EMAIL_CONFIG_KEY, emailConfigFrom, isEmailConfigured } from './integrationConfig.mjs';
@@ -49,7 +51,7 @@ const json = (status, payload) => ({ status, body: { success: status < 400, ok: 
 const fallback = (reason) => json(409, { fallback: true, error: reason });
 const bearerToken = (headers = {}) => String(headers.authorization || headers.Authorization || '').replace(/^Bearer\s+/i, '');
 const EMAIL_PATTERN = /^[^\s@<>"',;]{1,64}@[^\s@<>"',;]{1,190}\.[^\s@<>"',;]{2,63}$/;
-const serviceKeyFrom = (env = {}) => str(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY);
+const serviceKeyFrom = (env = {}) => supabaseSecretKeyFrom(env);
 
 /** `https://example.com` (no path), or '' when the value is not a web origin. */
 export const siteOrigin = (value) => {
@@ -84,10 +86,13 @@ const throttled = (key, limit, now = Date.now()) => {
 export const resetAccountEmailThrottle = () => hits.clear();
 const hashed = (value) => createHash('sha256').update(String(value)).digest('hex').slice(0, 24);
 
-/** Reads public options through PostgREST with the publishable key (`options` is readable by anyone). */
-async function readOptions(config, names, fetchImpl) {
+/**
+ * Reads options through PostgREST. Public names with the publishable key; private ones
+ * (src/lib/privateOptions.js: the admin addresses) need `serviceKey`, and are simply absent without it.
+ */
+async function readOptions(config, names, fetchImpl, serviceKey = '') {
   const base = str(config.supabaseUrl).replace(/\/+$/, '');
-  const key = str(config.supabasePublishableKey);
+  const key = str(serviceKey) || str(config.supabasePublishableKey);
   if (!base || !key) return {};
   const query = `option_name=in.(${names.map(encodeURIComponent).join(',')})`;
   const response = await fetchImpl(`${base}/rest/v1/options?select=option_name,option_value&${query}`, {
@@ -123,12 +128,18 @@ async function readiness(options) {
     supabaseKey: config.supabasePublishableKey,
     env,
   };
-  const optionsRow = await readOptions(config, [ACCOUNT_EMAILS_OPTION, 'site_title', 'admin_email', 'users_can_register'], fetchImpl);
-  const settings = normalizeAccountEmailSettings(optionsRow[ACCOUNT_EMAILS_OPTION]);
+  const optionsRow = await readOptions(
+    config,
+    [ACCOUNT_EMAILS_OPTION, ACCOUNT_EMAIL_RECIPIENTS_OPTION, 'site_title', 'admin_email', 'users_can_register'],
+    fetchImpl,
+    serviceKeyFrom(env),
+  );
+  const stored = normalizeAccountEmailSettings(optionsRow[ACCOUNT_EMAILS_OPTION]);
+  const settings = { ...stored, admin_recipients: str(optionsRow[ACCOUNT_EMAIL_RECIPIENTS_OPTION]) || stored.admin_recipients };
   const supabase = (config.dbType || 'supabase') === 'supabase' && Boolean(str(config.supabaseUrl));
   const serviceKey = Boolean(serviceKeyFrom(env));
   const mail = supabase ? await siteMailConfig(reader, env) : { config: null, reason: '' };
-  const origin = siteOrigin(env.SITE_URL) || siteOrigin(settings.site_url);
+  const origin = siteOrigin(siteUrlFrom(env)) || siteOrigin(settings.site_url);
   let reason = '';
   if (!supabase) reason = 'Account emails are sent by React-WP only on a Supabase site; this site uses another database engine, which has no email confirmation.';
   else if (!serviceKey) reason = 'SUPABASE_SECRET_KEY is not set on the server, so the site cannot ask Supabase for confirmation links. Supabase sends its own emails until it is.';
@@ -219,7 +230,9 @@ async function register(options, state) {
   const displayName = str(body.display_name).replace(/[\r\n<>]/g, '').slice(0, 80) || email.split('@')[0];
   if (!state.registrationOpen) return json(403, { error: 'This site is not accepting new accounts right now.' });
   if (!EMAIL_PATTERN.test(email) || email.length > 254) return json(400, { error: 'Enter a valid email address.' });
-  if (password.length < 6 || password.length > 128) return json(400, { error: 'The password must be between 6 and 128 characters long.' });
+  if (password.length < MIN_PASSWORD_LENGTH || password.length > 128) {
+    return json(400, { error: `The password must be between ${MIN_PASSWORD_LENGTH} and 128 characters long.` });
+  }
   if (throttled(`register:${hashed(email)}`, PER_ADDRESS) || (clientKey && throttled(`conn:${clientKey}`, PER_CONNECTION))) return throttleAnswer();
 
   const next = state.settings.redirects.confirm;

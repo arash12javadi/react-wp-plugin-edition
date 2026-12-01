@@ -2,20 +2,11 @@ import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { createPortal } from 'react-dom';
 import { rwp } from '../lib/rwp';
 import { useApplyFilters } from '../core/HookSlot';
+import { sanitizeContentHtml } from '../lib/htmlSanitizer';
 
+/** The allow-list in src/lib/htmlSanitizer.ts, plus deferred image loading. */
 export const sanitizeHtml = (html: string) => {
-  const template = document.createElement('template');
-  template.innerHTML = html;
-  template.content.querySelectorAll('script, style, iframe, object, embed').forEach((element) => element.remove());
-  template.content.querySelectorAll<HTMLElement>('*').forEach((element) => {
-    [...element.attributes].forEach((attribute) => {
-      const name = attribute.name.toLowerCase();
-      const value = attribute.value.trim().toLowerCase();
-      if (name.startsWith('on') || ((name === 'href' || name === 'src') && value.startsWith('javascript:'))) {
-        element.removeAttribute(attribute.name);
-      }
-    });
-  });
+  const template = sanitizeContentHtml(html);
   // Deferred image loading, applied here rather than by whoever wrote the content: the classic
   // editor, imported HTML and anything a plugin's `the_content` filter adds all end up in this one
   // sanitizer, so this is the one place that sees every <img> a page will ever render. An author

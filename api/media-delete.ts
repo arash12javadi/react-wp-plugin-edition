@@ -3,14 +3,15 @@ import type { VercelRequest, VercelResponse } from '@vercel/node';
 // the Hono app run the same modules.
 import { authorizeMediaDelete, deleteFromProvider } from '../server/media.mjs';
 import { readMediaStorageSettings } from '../server/integrationSettings.mjs';
+import { databaseUrlFrom, dbTypeNameFrom, supabasePublishableKeyFrom, supabaseUrlFrom } from '../src/lib/envNames.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  const supabaseUrl = process.env.VITE_SUPABASE_URL;
-  const supabaseKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  const supabaseUrl = supabaseUrlFrom(process.env);
+  const supabaseKey = supabasePublishableKeyFrom(process.env);
   if (!supabaseUrl || !supabaseKey) {
     return res.status(501).json({ error: 'Supabase environment variables are not configured on this deployment.' });
   }
@@ -26,8 +27,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   // writes — so they are read through whichever connection this deployment has (on Vercel,
   // `DATABASE_URL` or a service key).
   const media = await readMediaStorageSettings({
-    databaseUrl: process.env.DATABASE_URL || process.env.SUPABASE_DB_URL,
-    dbType: process.env.DB_TYPE || process.env.VITE_DB_TYPE,
+    databaseUrl: databaseUrlFrom(process.env) || process.env.DATABASE_URL,
+    dbType: dbTypeNameFrom(process.env),
     supabaseUrl,
     supabaseKey,
     env: process.env,

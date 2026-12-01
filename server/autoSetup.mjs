@@ -31,6 +31,7 @@
  */
 import { readConfig, writeConfig } from './config.mjs';
 import { loadEnvFiles } from './env.mjs';
+import { databaseUrlFrom, dbTypeNameFrom, supabasePublishableKeyFrom, supabaseUrlFrom } from '../src/lib/envNames.js';
 
 /** The tag every line this module logs carries, so a boot log says which part of startup spoke. */
 export const AUTO_SETUP_LOG = '[Auto-Setup]';
@@ -78,26 +79,25 @@ export function autoSetupEnv() {
  * is installed is decided below, by `configIsConfigured`.
  */
 export function envDerivedConfig(env = {}) {
-  const dbType = dbTypeFrom(first(env.VITE_DB_TYPE, env.DB_TYPE) || 'supabase');
+  const dbType = dbTypeFrom(dbTypeNameFrom(env) || 'supabase');
   const storage = first(env.RWP_STORAGE, env.STORAGE_DRIVER);
   const sqliteBackend = dbType === 'sqlite' || dbType === 'libsql';
   return {
     installed: false,
     dbType,
-    supabaseUrl: first(env.VITE_SUPABASE_URL, env.SUPABASE_URL),
-    supabasePublishableKey: first(
-      env.VITE_SUPABASE_PUBLISHABLE_KEY,
-      env.VITE_SUPABASE_ANON_KEY,
-      env.SUPABASE_PUBLISHABLE_KEY,
-    ),
-    // `DATABASE_URL` comes last because it is the generic name: on Supabase it is that project's
-    // PostgreSQL connection string (and the credential the direct-SQL repair needs), on SQLite a path.
-    databaseUrl: first(env.VITE_DATABASE_URL, env.DATABASE_URL),
+    // Canonical names first, then the fallbacks in src/lib/envNames.js (the Vercel Marketplace's
+    // SUPABASE_URL / SUPABASE_ANON_KEY / POSTGRES_URL among them).
+    supabaseUrl: first(supabaseUrlFrom(env)),
+    supabasePublishableKey: first(supabasePublishableKeyFrom(env)),
+    // On Supabase/PostgreSQL the direct connection string (DATABASE_URL, then SUPABASE_DB_URL and
+    // POSTGRES_URL*, session mode preferred) — the credential the direct-SQL repair needs. On another
+    // engine `DATABASE_URL` is that engine's own URL or a SQLite path.
+    databaseUrl: first(dbType === 'supabase' || dbType === 'postgres' ? databaseUrlFrom(env) : undefined, env.DATABASE_URL),
     sqliteFile: first(env.SQLITE_FILE, sqliteBackend ? env.DATABASE_URL : undefined),
     dbHost: first(env.DB_HOST, env.PGHOST, env.MYSQL_HOST),
     dbName: first(env.DB_NAME, env.PGDATABASE, env.MYSQL_DATABASE),
     dbUser: first(env.DB_USER, env.PGUSER, env.MYSQL_USER),
-    jwtSecret: first(env.JWT_SECRET, env.VITE_JWT_SECRET),
+    jwtSecret: first(env.JWT_SECRET),
     storage: storage === 's3' || storage === 'local' ? storage : undefined,
   };
 }

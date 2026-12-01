@@ -45,8 +45,12 @@ const ignorableQuery = new Set(['fbclid', 'gclid', 'utm_source', 'utm_medium', '
  * Returns { cacheable: false, reason } when not — the reason goes into the X-RWP-Cache header,
  * which is how you find out why a page you expected to be cached is not.
  */
-export function pageCacheKey(request, url, settings) {
+export function pageCacheKey(request, url, settings, site = null) {
   if (!settings.cache_enabled) return { cacheable: false, reason: 'disabled' };
+  // A page names its own address (canonical, og:url), so an entry belongs to one host. With a fixed site
+  // address (SITE_URL) any other Host is never stored; without one the host is part of the key, so a
+  // request with a forged Host header can only ever poison its own entry.
+  if (site?.fixed && site.requestHost !== site.host) return { cacheable: false, reason: 'host' };
   if (request.method !== 'GET') return { cacheable: false, reason: 'method' };
   if (request.headers.authorization) return { cacheable: false, reason: 'authenticated' };
   if (request.headers.cookie) return { cacheable: false, reason: 'cookie' };
@@ -59,8 +63,11 @@ export function pageCacheKey(request, url, settings) {
   for (const name of url.searchParams.keys()) {
     if (!ignorableQuery.has(name)) return { cacheable: false, reason: `query:${name}` };
   }
-  return { cacheable: true, key: pathname };
+  return { cacheable: true, key: site && !site.fixed ? `${site.host}${pathname}` : pathname };
 }
+
+/** The path part of a cache key (`/about` or `example.com/about`). */
+const keyPath = (key) => (key.startsWith('/') ? key : key.slice(key.indexOf('/')));
 
 /**
  * What the cache has for this key: 'fresh' (serve it), 'stale' (serve it and re-render behind the
@@ -146,9 +153,9 @@ export function pageCachePurge(paths) {
     return { removed, scope: 'all' };
   }
   let removed = 0;
-  for (const path of list) {
-    const key = path.replace(/\/+$/, '') || '/';
-    if (entries.delete(key)) removed += 1;
+  const wanted = new Set(list.map((path) => path.replace(/\/+$/, '') || '/'));
+  for (const key of [...entries.keys()]) {
+    if (wanted.has(keyPath(key)) && entries.delete(key)) removed += 1;
   }
   return { removed, scope: 'paths', paths: list };
 }

@@ -1,6 +1,18 @@
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import styles from './AdminLayout.module.css';
+import './adminTheme.css';
 import { type UserRole, roleLabels } from '../lib/roles';
+
+/** A friendly marker next to the role name in the header. Decorative only (aria-hidden). */
+const roleEmoji: Record<UserRole, string> = {
+  super_admin: '🌟',
+  administrator: '👑',
+  shop_manager: '🛒',
+  editor: '✍️',
+  author: '🖋️',
+  contributor: '📝',
+  subscriber: '🙂',
+};
 import type { AdminNavItem } from '../lib/adminNavigation';
 import type { SiteBranding, ViewSiteTarget } from '../lib/settings';
 import AdminToolbar from './AdminToolbar';
@@ -64,7 +76,7 @@ export default function AdminLayout({
   };
 
   return (
-    <div className={styles.shell}>
+    <div className={`${styles.shell} rwp-admin-shell`}>
       <AdminToolbar
         email={userEmail}
         role={role}
@@ -161,12 +173,21 @@ export default function AdminLayout({
               </h1>
             </div>
             <div className={styles.account}>
-              <a className={styles.viewSiteButton} href="/" {...(viewSiteTarget === 'new-tab' ? { target: '_blank', rel: 'noreferrer' } : {})}>View site</a>
-              <span className={styles.avatar} aria-hidden="true">{(userEmail || 'A').charAt(0).toUpperCase()}</span>
-              <span className={styles.email}>{userEmail || 'Administrator'} · {roleLabels[role]}</span>
+              <a className={styles.viewSiteButton} href="/" aria-label={viewSiteTarget === 'new-tab' ? 'View site (opens in a new tab)' : 'View site'} {...(viewSiteTarget === 'new-tab' ? { target: '_blank', rel: 'noreferrer' } : {})}>
+                <span aria-hidden="true">🌐</span>
+                <span className={styles.viewSiteLabel}>View site</span>
+                {viewSiteTarget === 'new-tab' && <span className={styles.viewSiteLabel} aria-hidden="true">↗</span>}
+              </a>
+              <span className={styles.userBlock} title={`${userEmail || 'Administrator'} · ${roleLabels[role]}`}>
+                <span className={styles.avatar} aria-hidden="true">{(userEmail || 'A').charAt(0).toUpperCase()}</span>
+                <span className={styles.userText}>
+                  <span className={styles.email}>{userEmail || 'Administrator'}</span>
+                  <span className={styles.roleChip}><span aria-hidden="true">{roleEmoji[role]} </span>{roleLabels[role]}</span>
+                </span>
+              </span>
             </div>
           </header>
-          <main className={styles.main}>{children}</main>
+          <main className={`${styles.main} rwp-admin-screen`}>{children}</main>
         </div>
       </div>
     </div>

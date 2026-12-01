@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { redirectTarget, type FloatingLoginProvider } from '../../lib/floatingLogin';
+import { MIN_PASSWORD_LENGTH } from '../../lib/accountEmails.js';
 import type { FloatingLoginController, FloatingLoginTab } from './useFloatingLogin';
 import './floatingLogin.css';
 
@@ -15,7 +16,7 @@ type FieldName = 'displayName' | 'email' | 'password' | 'confirm';
 
 /** Must match the rwp-fl-out animation in styles.css. */
 const closeDuration = 200;
-const minPasswordLength = 6;
+const minPasswordLength = MIN_PASSWORD_LENGTH;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const focusable = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 

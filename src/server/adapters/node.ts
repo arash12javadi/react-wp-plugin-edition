@@ -16,6 +16,7 @@ import { Hono, type Context } from 'hono';
 import { app } from '../index';
 import { runSchemaUpdateOnStart } from '../schemaUpdate';
 import { ensureSiteInstalled, getRuntimeConfig, publicConfig, runStartupMigrations } from '../config';
+import { securityHeaders } from '../../../server/securityHeaders.mjs';
 
 const port = Number(process.env.PORT || 3000);
 const indexHtmlPath = resolve(process.cwd(), 'dist/index.html');
@@ -54,6 +55,17 @@ const renderIndex = async (c: Context) => {
 
 const full = new Hono();
 
+// 0. The baseline security headers on every answer (server/securityHeaders.mjs). HSTS only when the
+//    connection is https (directly, or through a proxy this server is told to trust).
+full.use('*', async (c, next) => {
+  await next();
+  const proto = (process.env.TRUST_PROXY || '').trim() === 'true' ? (c.req.header('x-forwarded-proto') || '').split(',')[0].trim() : '';
+  const secure = proto === 'https' || new URL(c.req.url).protocol === 'https:';
+  for (const [name, value] of Object.entries(securityHeaders({ secure }))) {
+    if (!c.res.headers.has(name)) c.header(name, value);
+  }
+});
+
 // 1. The universal API first — nothing below this may shadow an /api/* request.
 full.route('/', app);
 
@@ -68,6 +80,17 @@ full.get('/', renderIndex);
 //     without this an image URL stored by the local storage driver answered with the SPA shell
 //     (HTTP 200, `text/html`) — a broken image that no log line explains. The trailing handler keeps a
 //     genuinely missing file a 404 instead of letting the SPA fallback claim it.
+//     Uploads come from people, and they are served from this site's own address, so only the media types
+//     the upload route accepts are served at all, never sniffed, and sandboxed: a file that is not an
+//     image, video, audio or PDF answers 404 even if it reached the disk some other way.
+const SERVABLE_UPLOAD = /\.(?:png|jpe?g|gif|webp|avif|pdf|mp4|webm|mp3|ogg)$/i;
+full.use('/uploads/*', async (c, next) => {
+  if (!SERVABLE_UPLOAD.test(new URL(c.req.url).pathname)) return c.text('Not found', 404);
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('Content-Security-Policy', "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; sandbox");
+  c.header('Cross-Origin-Resource-Policy', 'same-origin');
+});
 full.use('/uploads/*', serveStatic({ root: dataDir }));
 full.all('/uploads/*', (c) => c.text('Not found', 404));
 

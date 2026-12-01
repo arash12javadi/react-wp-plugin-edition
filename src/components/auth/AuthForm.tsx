@@ -4,6 +4,7 @@ import { client } from '../../lib/db';
 import { defaultSettings, loadSettings, type SiteSettings } from '../../lib/settings';
 import { afterLoginUrl, requestedRedirect, signOutAndRedirect } from '../../lib/account';
 import { openGovernedSession } from '../../lib/session';
+import { MIN_PASSWORD_LENGTH, safeSitePath } from '../../lib/accountEmails.js';
 import { CaptchaNotice, useHumanCheck } from '../security/HumanCheck';
 import { rwp } from '../../lib/rwp';
 import { fireUserLogin, fireUserRegister } from '../../lib/rwp-api/userEvents';
@@ -72,7 +73,7 @@ export default function AuthForm({
   const human = useHumanCheck(mode);
 
   const continueTo = async (userId: string) => {
-    const explicit = !requestedRedirect() && redirect && /^\/(?!\/)/.test(redirect) ? redirect : '';
+    const explicit = !requestedRedirect() && redirect ? safeSitePath(redirect, '') : '';
     window.location.href = explicit || await afterLoginUrl(userId, settings);
   };
 
@@ -123,6 +124,7 @@ export default function AuthForm({
       if (mode === 'lost_password') {
         if (session) {
           // Opened from the reset email (or by someone signed in): choose the new password.
+          if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`Use at least ${MIN_PASSWORD_LENGTH} characters.`);
           if (password !== confirmPassword) throw new Error('The two passwords do not match.');
           const { error: updateError } = await supabase.auth.updateUser({ password });
           if (updateError) throw new Error(updateError.message);
@@ -144,6 +146,7 @@ export default function AuthForm({
         return;
       }
 
+      if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`Use at least ${MIN_PASSWORD_LENGTH} characters for the password.`);
       const name = displayName.trim() || email.split('@')[0];
       const viaSite = await registerThroughSite({ email, password, displayName: name, ticket });
       if (viaSite) {
@@ -261,7 +264,7 @@ export default function AuthForm({
       {brand}
       <Heading>{heading}</Heading>
       <p className={styles.subtitle}>
-        {resetStep ? `For ${session?.user.email}. Use at least 6 characters.` : subtitle || text.subtitle}
+        {resetStep ? `For ${session?.user.email}. Use at least ${MIN_PASSWORD_LENGTH} characters.` : subtitle || text.subtitle}
       </p>
 
       {error && <div className={styles.error} role="alert">{error}</div>}
@@ -286,7 +289,7 @@ export default function AuthForm({
       {(mode !== 'lost_password' || resetStep) && (
         <label>
           {resetStep ? 'New password' : 'Password'}
-          <input type="password" required minLength={6}
+          <input type="password" required minLength={mode === 'login' ? undefined : MIN_PASSWORD_LENGTH}
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
             value={password} onChange={(event) => setPassword(event.target.value)} />
         </label>
@@ -295,7 +298,7 @@ export default function AuthForm({
       {resetStep && (
         <label>
           Confirm new password
-          <input type="password" required minLength={6} autoComplete="new-password"
+          <input type="password" required minLength={MIN_PASSWORD_LENGTH} autoComplete="new-password"
             value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
         </label>
       )}

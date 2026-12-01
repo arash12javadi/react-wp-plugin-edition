@@ -10,7 +10,12 @@
  * This module is shared by the browser bundle and the Hono server, so every database/auth/storage
  * driver reads the same shape regardless of where it runs. It never touches `@supabase/supabase-js`
  * directly — that coupling lives inside the Supabase driver in `src/lib/db/adapters/supabase.ts`.
+ *
+ * Variable names come from `./envNames.js` (the canonical list and its fallbacks), so a Vercel Marketplace
+ * project that only has `SUPABASE_URL`/`SUPABASE_ANON_KEY`/`POSTGRES_URL` reads the same as one configured
+ * with the canonical names.
  */
+import { ENV_NAMES, databaseUrlFrom } from './envNames.js';
 
 /** The database backends React-WP can talk to. */
 export type DbType = 'supabase' | 'postgres' | 'mysql' | 'sqlite' | 'libsql';
@@ -109,7 +114,7 @@ export function runtimeConfigFromEnv(
   injected: Partial<RuntimeConfig> | null | undefined = null,
 ): RuntimeConfig {
   const dbType = dbTypeFrom(
-    first(String(injected?.dbType ?? ''), env.VITE_DB_TYPE, env.DB_TYPE) || 'supabase',
+    first(String(injected?.dbType ?? ''), ...ENV_NAMES.dbType.map((name) => env[name])) || 'supabase',
   );
 
   const config: RuntimeConfig = emptyConfig(dbType);
@@ -120,25 +125,26 @@ export function runtimeConfigFromEnv(
   // Supabase
   config.supabaseUrl = first(
     String(injected?.supabaseUrl ?? ''),
-    env.VITE_SUPABASE_URL,
-    env.SUPABASE_URL,
+    ...ENV_NAMES.supabaseUrl.map((name) => env[name]),
   );
   config.supabasePublishableKey = first(
     String(injected?.supabasePublishableKey ?? ''),
-    env.VITE_SUPABASE_PUBLISHABLE_KEY,
-    env.VITE_SUPABASE_ANON_KEY,
-    env.SUPABASE_PUBLISHABLE_KEY,
+    ...ENV_NAMES.supabasePublishableKey.map((name) => env[name]),
   );
+  // SUPABASE_SECRET_KEY first, SUPABASE_SERVICE_ROLE_KEY (the Marketplace name) as its fallback.
   config.supabaseServiceRoleKey = first(
     String(injected?.supabaseServiceRoleKey ?? ''),
-    env.SUPABASE_SERVICE_ROLE_KEY,
+    ...ENV_NAMES.supabaseSecretKey.map((name) => env[name]),
   );
 
   // SQL databases
+  // Never a VITE_ name: those are inlined into the public bundle (server/publicEnv.mjs stops the build).
+  // On Supabase/PostgreSQL: DATABASE_URL, then SUPABASE_DB_URL and the Marketplace's POSTGRES_URL* names
+  // (session mode preferred). On another engine DATABASE_URL is that engine's own URL or path.
   config.databaseUrl = first(
     String(injected?.databaseUrl ?? ''),
+    dbType === 'supabase' || dbType === 'postgres' ? databaseUrlFrom(env) : undefined,
     env.DATABASE_URL,
-    env.VITE_DATABASE_URL,
   );
   config.dbHost = first(String(injected?.dbHost ?? ''), env.DB_HOST, env.PGHOST, env.MYSQL_HOST);
   config.dbName = first(String(injected?.dbName ?? ''), env.DB_NAME, env.PGDATABASE, env.MYSQL_DATABASE);
@@ -163,7 +169,6 @@ export function runtimeConfigFromEnv(
   config.jwtSecret = first(
     String(injected?.jwtSecret ?? ''),
     env.JWT_SECRET,
-    env.VITE_JWT_SECRET,
   );
 
   // Storage

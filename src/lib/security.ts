@@ -196,8 +196,26 @@ export const loadSecretStatus = async (): Promise<SecretStatus> => {
   return data as SecretStatus;
 };
 
-/** An empty string clears the stored secret; undefined would leave it untouched, so callers send ''. */
+/**
+ * An empty string clears the stored secret; undefined would leave it untouched, so callers send ''.
+ * Saved through the server, which seals it with RWP_SECRET_BOX_KEY when that is set; a host without
+ * server.mjs (no /api/security) saves it directly, as before — that host cannot check CAPTCHAs anyway.
+ */
 export const saveAntiBotSecret = async (key: string): Promise<SecretStatus> => {
+  const { data: session } = await client.auth.getSession();
+  const token = session.session?.access_token;
+  if (token) {
+    const response = await fetch('/api/security/secrets', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ anti_bot_secret_key: key }),
+    }).catch(() => null);
+    if (response && response.status !== 404 && response.status !== 405) {
+      const answer = await response.json().catch(() => null) as (SecretStatus & { error?: string }) | null;
+      if (!response.ok) throw new Error(answer?.error || `Saving the secret failed (HTTP ${response.status}).`);
+      return answer as SecretStatus;
+    }
+  }
   const { data, error } = await client
     .rpc('rwp_security_save_secrets', { p_payload: { anti_bot_secret_key: key } });
   if (error) throw new Error(describeDbError(error));

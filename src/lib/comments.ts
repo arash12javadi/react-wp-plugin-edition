@@ -1,4 +1,5 @@
 import { describeDbError, client } from './db';
+import { profileNames } from './profiles';
 
 export type CommentStatus = 'pending' | 'approved' | 'spam';
 
@@ -43,6 +44,20 @@ export const explainCommentError = (error: unknown): string => {
 const selectWithAuthor =
   '*,author:profiles!comments_author_id_fkey(display_name,avatar_url,email),page:pages(title,slug)';
 
+/**
+ * The embedded author is only there when the reader may read that profile (their own, or with
+ * list_users). Everyone else signed in gets the name and avatar from rwp_profile_names, never the email.
+ */
+const withAuthorNames = async (comments: CommentWithAuthor[]): Promise<CommentWithAuthor[]> => {
+  const missing = comments.filter((comment) => comment.author_id && !comment.author).map((comment) => comment.author_id);
+  if (!missing.length) return comments;
+  const names = new Map((await profileNames(missing)).map((row) => [row.id, row]));
+  return comments.map((comment) => {
+    const found = !comment.author && comment.author_id ? names.get(comment.author_id) : undefined;
+    return found ? { ...comment, author: { display_name: found.display_name, avatar_url: found.avatar_url, email: null } } : comment;
+  });
+};
+
 export const fetchPageComments = async (pageId: number): Promise<CommentWithAuthor[]> => {
   const { data, error } = await client
     .from('comments')
@@ -50,7 +65,7 @@ export const fetchPageComments = async (pageId: number): Promise<CommentWithAuth
     .eq('page_id', pageId)
     .order('created_at');
   if (error) throw error;
-  return (data || []) as CommentWithAuthor[];
+  return withAuthorNames((data || []) as CommentWithAuthor[]);
 };
 
 export const fetchAllComments = async (status: string): Promise<CommentWithAuthor[]> => {
@@ -58,7 +73,7 @@ export const fetchAllComments = async (status: string): Promise<CommentWithAutho
   if (status !== 'all') query = query.eq('status', status);
   const { data, error } = await query;
   if (error) throw error;
-  return (data || []) as CommentWithAuthor[];
+  return withAuthorNames((data || []) as CommentWithAuthor[]);
 };
 
 /** Flat rows to a tree. Depth is capped for rendering only; the data stays fully nested. */

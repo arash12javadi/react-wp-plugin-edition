@@ -69,6 +69,11 @@ export interface BootResult {
   configured: boolean;
   /** The backend it names (`supabase`, `postgres`, …), for the same line. */
   dbType: string;
+  /**
+   * True when the server says this is a one-click site whose database is still empty
+   * (`GET /api/first-run/status`): show First-Run Setup, not the recovery screen.
+   */
+  firstRun?: boolean;
 }
 
 const wait = (milliseconds: number) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -195,6 +200,27 @@ export async function checkInstallOnServer(): Promise<boolean | null> {
 }
 
 /**
+ * Asks the server whether this is a site launched with `[react_wp_auto_installer]` whose database has not
+ * been set up yet (`GET /api/first-run/status`, `src/server/firstRun.ts`). Asked only after the database
+ * read failed, so an installed site never pays for it. Anything but a clear `needed: true` is "no": a
+ * server without the route (`server.mjs`) answers 404.
+ */
+export async function checkFirstRunOnServer(): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), INSTALL_CHECK_TIMEOUT_MS * 3);
+  try {
+    const response = await fetch('/api/first-run/status', { headers: { Accept: 'application/json' }, cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return false;
+    const payload = (await response.json().catch(() => null)) as { needed?: unknown } | null;
+    return payload?.needed === true;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
  * Decides what this page should render, in one place.
  *
  * 1. A page with no configuration is a fresh install — unless the server says otherwise, in which
@@ -231,6 +257,9 @@ export async function bootDatabase(): Promise<BootResult> {
 
   const first = await probeDatabase();
   if (first.ok) return { ...base, client: tryGetClient() };
+
+  // A configured page over an *empty* database is a one-click site on its first visit, not a broken one.
+  if (await checkFirstRunOnServer()) return { ...base, firstRun: true };
 
   if (isTransientDatabaseError(first.error)) {
     return { ...base, failure: { problem: 'reloading', message: first.error } };

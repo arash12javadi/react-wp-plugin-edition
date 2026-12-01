@@ -8,6 +8,7 @@ import path from 'node:path';
 import { publicConfig, writeConfig } from './server/config.mjs';
 import { ensureSiteInstalled, resolveSiteConfig } from './server/autoSetup.mjs';
 import { buildEnvString } from './server/installEnv.mjs';
+import { databaseUrlFrom, supabaseSecretKeyFrom } from './src/lib/envNames.js';
 import { authorizeImageKitUpload, authorizeMediaDelete, deleteFromProvider } from './server/media.mjs';
 import { describeDeleteSupport, DEPLOY_CONFIG_KEY, deployHookFrom } from './server/integrationConfig.mjs';
 import {
@@ -27,7 +28,9 @@ import { centralConfigFrom, centralPlatformConfig, handleCentralUpdateRequest } 
 import { platformInstallHandler } from './server/platformInstaller.mjs';
 import { handleSecurityRequest } from './server/securityRoutes.mjs';
 import { handleIntegrationsRequest, ownsIntegrationPath } from './server/integrationsRoutes.mjs';
-import { handleAccountEmailRequest, ownsAccountEmailPath } from './server/accountEmails.mjs';
+import { handleAccountEmailRequest, ownsAccountEmailPath, siteOrigin } from './server/accountEmails.mjs';
+import { securityHeaders } from './server/securityHeaders.mjs';
+import { publicErrorText } from './server/errorText.mjs';
 import { requireClearance } from './server/middleware/antiBot.mjs';
 import { clientAddress } from './server/middleware/rateLimiter.mjs';
 import { assistAuthMessages, handleAiAssistRequest, ownsAiAssistPath } from './server/aiAssist.mjs';
@@ -93,6 +96,24 @@ const json = (request, response, status, value, headers = {}) => {
 const readConfig = () => resolveSiteConfig();
 
 /**
+ * The address this site's pages name (canonical, og:url, the sitemap and robots.txt).
+ *
+ * `SITE_URL` when it is set: then the Host header is never trusted, and the page cache stores nothing
+ * for any other host. Without it, the request's own host — accepted only when it looks like one — with
+ * https when the connection (or a trusted proxy) says so; the page cache then keys entries by host, so a
+ * forged Host header can only ever affect the answer to that same forged request.
+ */
+const publicSite = (request) => {
+  const requestHost = String(request.headers.host || '').trim().toLowerCase();
+  const fixed = siteOrigin(process.env.SITE_URL);
+  if (fixed) return { origin: fixed, host: new URL(fixed).host, requestHost, fixed: true };
+  const host = /^[a-z0-9.-]+(?::\d{1,5})?$/.test(requestHost) ? requestHost : 'localhost';
+  const secure = Boolean(request.socket?.encrypted)
+    || ((process.env.TRUST_PROXY || '').trim() === 'true' && String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
+  return { origin: `${secure ? 'https' : 'http'}://${host}`, host, requestHost, fixed: false };
+};
+
+/**
  * The config, read once per request and handed to the security engine. readConfig() is a file read,
  * so this also stops the four or five separate readConfig() calls a single request used to make.
  */
@@ -128,9 +149,35 @@ const siteSupabase = async () => {
 };
 
 
+/** Bodies this server reads into memory. Plugin routes take larger ones (packages, uploads). */
+const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
+const MAX_PLUGIN_BODY_BYTES = 40 * 1024 * 1024;
+
+class BodyTooLarge extends Error {
+  constructor(limit) {
+    super(`The request is larger than ${Math.round(limit / 1024 / 1024)} MB.`);
+    this.status = 413;
+  }
+}
+
+/**
+ * Reads the whole request body, refusing (413) once it passes `limit`. A declared Content-Length over the
+ * limit is refused before anything is read; a stream that keeps going is cut off at the limit.
+ */
+const readRawBody = async (request, limit) => {
+  if (Number(request.headers['content-length']) > limit) throw new BodyTooLarge(limit);
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) throw new BodyTooLarge(limit);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+};
+
 const readBody = async (request) => {
-  let body = '';
-  for await (const chunk of request) body += chunk;
+  const body = (await readRawBody(request, MAX_JSON_BODY_BYTES)).toString('utf8');
   return body ? JSON.parse(body) : {};
 };
 
@@ -217,8 +264,29 @@ const install = async (body) => {
     : null;
   if (!adminEmail) throw new Error('The administrator email address is required.');
   if (body.saveSettings && !siteTitle) throw new Error('The site title is required.');
+  // A running site's saved configuration is never rewritten from here: anyone can reach this route, and an
+  // empty Supabase project of their own would otherwise become the project this site serves.
+  const running = await readConfig();
+  const sameProject = (a, b) => String(a || '').trim().replace(/\/+$/, '').toLowerCase() === String(b || '').trim().replace(/\/+$/, '').toLowerCase();
+  if (body.saveSettings && running?.installed === true && running.supabaseUrl && !sameProject(running.supabaseUrl, body.supabaseUrl)) {
+    throw Object.assign(new Error('This server already runs an installed site, so the installer cannot change which project it uses. Edit data/react-wp-config.json on the server and restart instead.'), { status: 409 });
+  }
 
-  return withClient(resolved.url, async (client) => {
+  let locked = false;
+  const result = await withClient(resolved.url, async (client) => {
+    // Locked once provisioned, exactly like the universal installer (src/server/index.ts): a second run
+    // would promote whichever account the request names. A factory reset drops `public` (and this
+    // option with it), which is what re-opens the wizard.
+    const lock = await client.query(
+      `select case
+         when to_regclass('public.options') is null then false
+         else exists (select 1 from public.options where option_name = 'installed' and option_value = 'true')
+       end as installed`,
+    );
+    if (lock.rows?.[0]?.installed === true) {
+      locked = true;
+      return null;
+    }
     await client.query(schema);
     // Immediately after the DDL, before anything reads the site back: `anon` needs a grant on
     // `public.options` for the homepage to load at all. The schema's own `Privileges` section does
@@ -262,6 +330,10 @@ const install = async (body) => {
     // — a rejected password above all — into the sentence that says which password it means.
     throw new Error(describeDbError(error, resolved.url));
   });
+  if (locked) {
+    throw Object.assign(new Error('This site is already installed. The installer is locked. To start over, use Settings → Advanced → Reset Website.'), { status: 409 });
+  }
+  return result;
 };
 
 /**
@@ -312,7 +384,7 @@ const renderIndex = async (request, filePath, seoPath, config) => {
   // Tracking scripts stay off the admin and the full-screen page builder.
   const isAdmin = seoPath.replace(/\/+$/, '') === '/admin';
   const isEditor = isAdmin || seoPath.startsWith('/builder/');
-  const origin = `http://${request.headers.host || 'localhost'}`;
+  const { origin } = publicSite(request);
   const { head, bodyStart, headEnd = '', bodyEnd = '' } = isEditor
     ? await renderEditorInjections(config)
     : await renderDocumentInjections(seoPath, origin, config);
@@ -358,7 +430,7 @@ const serveFile = async (request, response, pathname, seoPath = pathname, url = 
     const settings = securitySettings();
     if (relative === 'index.html') {
       const resolvedConfig = config ?? await currentConfig();
-      const cacheable = url ? pageCacheKey(request, url, settings) : { cacheable: false, reason: 'no-url' };
+      const cacheable = url ? pageCacheKey(request, url, settings, publicSite(request)) : { cacheable: false, reason: 'no-url' };
       const lookup = cacheable.cacheable ? pageCacheLookup(cacheable.key, settings) : { state: 'off' };
 
       // Negotiated once per request. A cache entry was compressed (or not) according to the
@@ -554,6 +626,9 @@ const reportHealth = async () => {
 };
 
 const server = http.createServer(async (request, response) => {
+  // On every answer, set before any route writes its own (writeHead merges them).
+  const secureRequest = publicSite(request).origin.startsWith('https:');
+  for (const [name, value] of Object.entries(securityHeaders({ secure: secureRequest }))) response.setHeader(name, value);
   try {
     const url = new URL(request.url || '/', `http://${request.headers.host || 'localhost'}`);
 
@@ -768,7 +843,7 @@ const server = http.createServer(async (request, response) => {
         response.end('The sitemap is switched off for this site (Settings → Security → SEO & indexing).\n');
         return;
       }
-      const xml = await buildSitemap(`http://${request.headers.host || 'localhost'}`, config);
+      const xml = await buildSitemap(publicSite(request).origin, config);
       const xmlEncoding = negotiateEncoding(request.headers['accept-encoding'], securitySettings());
       const xmlSent = compressForResponse(xml, xmlEncoding);
       response.writeHead(200, {
@@ -784,7 +859,7 @@ const server = http.createServer(async (request, response) => {
     if (url.pathname === '/robots.txt' && request.method === 'GET') {
       await currentConfig();
       const robotsEncoding = negotiateEncoding(request.headers['accept-encoding'], securitySettings());
-      const robotsSent = compressForResponse(buildRobots(`http://${request.headers.host || 'localhost'}`), robotsEncoding);
+      const robotsSent = compressForResponse(buildRobots(publicSite(request).origin), robotsEncoding);
       response.writeHead(200, {
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'public, max-age=300',
@@ -899,7 +974,7 @@ const server = http.createServer(async (request, response) => {
             supabase: {
               url: centralFile?.supabaseUrl,
               publishableKey: centralFile?.supabasePublishableKey,
-              secretKey: centralFile?.supabaseServiceRoleKey || process.env.SUPABASE_SECRET_KEY,
+              secretKey: centralFile?.supabaseServiceRoleKey || supabaseSecretKeyFrom(process.env),
             },
           }),
           config: await centralPlatformConfig({
@@ -1084,8 +1159,7 @@ const server = http.createServer(async (request, response) => {
       ? `/api/plugins/__public/${url.pathname.slice('/api/v1/'.length)}`
       : url.pathname;
     if (licensePluginPath.startsWith('/api/plugins/')) {
-      const chunks = [];
-      for await (const chunk of request) chunks.push(chunk);
+      const chunks = [await readRawBody(request, MAX_PLUGIN_BODY_BYTES)];
       const config = publicConfig(await readConfig());
       const result = await handlePluginRequest({
         method: request.method,
@@ -1113,11 +1187,14 @@ const server = http.createServer(async (request, response) => {
       // provider credentials saved under Settings → Integrations, which is also what a delete uses, so
       // the Media screen cannot be told deletion works while it would silently leave the file behind.
       const media = await currentMedia();
+      // The reason can quote an internal error, so only a signed-in caller (the Media screen and the
+      // setup checklist send their token) gets it; everyone else learns only what is switched on.
+      const signedIn = /^Bearer\s+\S+/i.test(String(request.headers.authorization || ''));
       json(request, response, 200, {
         ...describeDeleteSupport(media.configuration),
         provider: media.configuration.provider,
         readable: media.readable,
-        reason: media.readable ? '' : media.error,
+        reason: media.readable || !signedIn ? '' : publicErrorText(media.error),
       });
       return;
     }
@@ -1143,7 +1220,16 @@ const server = http.createServer(async (request, response) => {
     }
     if (url.pathname === '/api/install-schema' && request.method === 'POST') {
       const body = await readBody(request);
-      const result = await install(body);
+      let result;
+      try {
+        result = await install(body);
+      } catch (error) {
+        if (error?.status === 409) {
+          json(request, response, 409, { error: error.message });
+          return;
+        }
+        throw error;
+      }
       // The site the engine was told about no longer exists, and neither does anything rendered
       // from it. Re-point it and start again from the new project's settings.
       pageCachePurge();
@@ -1182,7 +1268,15 @@ const server = http.createServer(async (request, response) => {
         return request.url || '/';
       }
     })();
-    const detail = error instanceof Error ? error.message : 'Unknown server error';
+    if (error instanceof BodyTooLarge) {
+      json(request, response, 413, { error: error.message });
+      return;
+    }
+    if (error instanceof SyntaxError && /JSON/.test(error.message)) {
+      json(request, response, 400, { error: 'The request body is not valid JSON.' });
+      return;
+    }
+    const detail = publicErrorText(error instanceof Error ? error.message : 'Unknown server error');
     console.error(`${request.method} ${pathname} failed:`, error);
     json(request, response, 500, {
       error: pathname === '/api/install-schema'
@@ -1202,10 +1296,10 @@ const server = http.createServer(async (request, response) => {
  * `server.mjs` still treats the site as installed, because it is configured, and says so in the log.
  */
 const seedInstalledOption = async (config) => {
-  const url = [config.databaseUrl, process.env.SUPABASE_DB_URL]
+  const url = [config.databaseUrl, databaseUrlFrom(process.env)]
     .find((value) => /^postgres(ql)?:\/\//i.test(String(value || '').trim()));
   if (!url) {
-    return { status: 'skipped', reason: 'no direct PostgreSQL connection string in DATABASE_URL or SUPABASE_DB_URL' };
+    return { status: 'skipped', reason: 'no direct PostgreSQL connection string in DATABASE_URL (or SUPABASE_DB_URL / POSTGRES_URL)' };
   }
   try {
     await withClient(url, (client) => client.query(

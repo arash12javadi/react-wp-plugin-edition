@@ -16,6 +16,8 @@
  * The CAPTCHA secret is deliberately not in the options table (it is world-readable). It comes
  * from ANTI_BOT_SECRET_KEY, or from public.rwp_security_secrets read with SUPABASE_SECRET_KEY.
  */
+import { openIfSealed } from '../deploy/secretBox.mjs';
+import { supabaseSecretKeyFrom } from '../../src/lib/envNames.js';
 
 const REFRESH_MS = 30_000;
 
@@ -177,7 +179,7 @@ const fetchOptions = async () => {
 const fetchSecret = async () => {
   const fromEnv = (process.env.ANTI_BOT_SECRET_KEY || '').trim();
   if (fromEnv) return fromEnv;
-  const serviceKey = (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  const serviceKey = supabaseSecretKeyFrom(process.env);
   if (!serviceKey || !source) return '';
   try {
     const response = await fetch(`${source.baseUrl}/rest/v1/rwp_security_secrets?select=anti_bot_secret_key&limit=1`, {
@@ -185,7 +187,9 @@ const fetchSecret = async () => {
     });
     if (!response.ok) return '';
     const rows = await response.json();
-    return String(rows?.[0]?.anti_bot_secret_key || '').trim();
+    // Sealed with RWP_SECRET_BOX_KEY when saved through POST /api/security/secrets; plain before that.
+    // A sealed value this installation cannot open reads as "not configured", and CAPTCHA fails closed.
+    return openIfSealed(String(rows?.[0]?.anti_bot_secret_key || '').trim());
   } catch {
     return '';
   }

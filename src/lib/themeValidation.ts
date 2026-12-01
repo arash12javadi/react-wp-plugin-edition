@@ -1,4 +1,5 @@
 import { sanitizeTrackingHtml } from './scriptSanitizer.js';
+import { sanitizeHtmlWithReport } from './htmlSanitizer';
 import { normalizeArea, themeAreaLabels, type ThemeAreaId } from './theme';
 
 /**
@@ -90,30 +91,17 @@ export const checkHtmlStructure = (source: string): CodeIssue[] => {
   return issues;
 };
 
-/** Page markup (header, footer, sidebar HTML and Custom HTML blocks). Mirrors sanitizeHtml in ContentRenderer. */
+/** Page markup (header, footer, sidebar HTML and Custom HTML blocks): what the content sanitizer will remove. */
 export const validateMarkup = (source: string): CodeIssue[] => {
   if (!source.trim()) return [];
   const issues = checkHtmlStructure(source);
-  const template = document.createElement('template');
-  template.innerHTML = source;
-  const removedTags = new Map<string, number>();
-  template.content.querySelectorAll('script, style, iframe, object, embed').forEach((element) => {
-    const tag = element.tagName.toLowerCase();
-    removedTags.set(tag, (removedTags.get(tag) || 0) + 1);
-  });
-  removedTags.forEach((count, tag) => {
+  const { report } = sanitizeHtmlWithReport(source);
+  report.tags.forEach((count, tag) => {
     const where = tag === 'script' ? ' Put scripts in the <head> code or Footer scripts instead.' : tag === 'style' ? ' Put CSS in Custom CSS instead.' : '';
     issues.push({ level: 'warning', message: `${count} <${tag}> element${count === 1 ? '' : 's'} will be removed when the page renders.${where}` });
   });
-  template.content.querySelectorAll('*').forEach((element) => {
-    [...element.attributes].forEach((attribute) => {
-      const name = attribute.name.toLowerCase();
-      if (name.startsWith('on')) {
-        issues.push({ level: 'warning', message: `The ${name} attribute on <${element.tagName.toLowerCase()}> will be removed: event handlers are not allowed in markup.` });
-      } else if ((name === 'href' || name === 'src') && attribute.value.trim().toLowerCase().startsWith('javascript:')) {
-        issues.push({ level: 'warning', message: `The javascript: link in ${name} on <${element.tagName.toLowerCase()}> will be removed.` });
-      }
-    });
+  [...new Set(report.attributes)].forEach((attribute) => {
+    issues.push({ level: 'warning', message: `The ${attribute} will be removed: only safe attributes and http(s), mailto, tel or same-site links are kept.` });
   });
   return issues;
 };

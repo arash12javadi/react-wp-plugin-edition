@@ -17,6 +17,11 @@
 import { mergeEmailTemplates, templateOverrides } from './emailTemplate.js';
 
 export const ACCOUNT_EMAILS_OPTION = 'rwp_account_emails';
+/**
+ * Who gets the "new user" notice. Its own option, because `rwp_account_emails` is world-readable (the
+ * public forms read their notices from it) and these are private addresses (src/lib/privateOptions.js).
+ */
+export const ACCOUNT_EMAIL_RECIPIENTS_OPTION = 'rwp_account_emails_recipients';
 
 /** The page a confirmation or reset link opens on this site before it moves on to the chosen page. */
 export const AUTH_CONFIRM_PATH = '/auth/confirm';
@@ -102,7 +107,14 @@ export const defaultAccountEmailSettings = Object.freeze({
   templates: Object.freeze({}),
 });
 
-/** A same-site path, or '' when the value is not one (`//evil.example`, `https://…`, `javascript:`). */
+/**
+ * The shortest password a new or reset password may have, on every form and server route. Signing in
+ * with an older, shorter password still works. Supabase enforces its own minimum too: set it to the same
+ * value under Authentication → Providers → Email.
+ */
+export const MIN_PASSWORD_LENGTH = 8;
+
+/** A same-site path, or '' when the value is not one (`//evil.example`, `/\evil.example`, `https://…`, `javascript:`). */
 export function safeSitePath(value, fallback = '') {
   const text = String(value ?? '').trim();
   if (!text) return fallback;
@@ -154,7 +166,9 @@ export function normalizeAccountEmailSettings(stored) {
 
 /** What is written to the option: the settings with only the template fields that differ from the defaults. */
 export function serializeAccountEmailSettings(settings) {
-  const normalized = normalizeAccountEmailSettings(settings);
+  const normalized = { ...normalizeAccountEmailSettings(settings) };
+  // Stored in ACCOUNT_EMAIL_RECIPIENTS_OPTION instead: this option is world-readable.
+  delete normalized.admin_recipients;
   return JSON.stringify({ ...normalized, templates: templateOverrides(accountEmailDefinitions, normalized.templates) });
 }
 

@@ -28,6 +28,7 @@ import {
   mediaStorageConfigFrom,
 } from './integrationConfig.mjs';
 import { configuredOwnerEmail, isOwnerUser } from './ownerIdentity.mjs';
+import { ENV_NAMES, supabaseSecretKeyFrom } from '../src/lib/envNames.js';
 
 /** The table the hub writes to. */
 const SETTINGS_TABLE = 'system_settings';
@@ -64,25 +65,26 @@ const isPlaceholderConnection = (value) => {
 /**
  * Which connection string to use for a direct read, if any.
  *
- * `SUPABASE_DB_URL` is tried first, the same order `server/db.mjs` resolves the pair in. The two
- * names are the same fact, but `.env.example` ships `DATABASE_URL` as a placeholder, so a Supabase
- * site that set only `SUPABASE_DB_URL` used to hand `pg` the example's `…@host/react_wp`, fail with
- * `ENOTFOUND host`, and report every Integrations card as unreadable until the service-key fallback
- * happened to answer. A stand-in is therefore skipped while a real string is available, and still
- * reported when it is the only one — an unopenable URL is worth saying out loud.
+ * The canonical order of `src/lib/envNames.js`: `DATABASE_URL`, then `SUPABASE_DB_URL` and the Vercel
+ * Marketplace's `POSTGRES_URL*` names — the same order `server/db.mjs` resolves them in. `.env.example`
+ * ships `DATABASE_URL` as a placeholder, so a site that set only `SUPABASE_DB_URL` used to hand `pg` the
+ * example's `…@host/react_wp`, fail with `ENOTFOUND host`, and report every Integrations card as
+ * unreadable until the service-key fallback happened to answer. A stand-in is therefore skipped while a
+ * real string is available, and still reported when it is the only one — an unopenable URL is worth
+ * saying out loud.
  */
 const connectionStringFrom = ({ databaseUrl, env = {}, dbType = '' }) => {
   const type = String(dbType || '').toLowerCase();
   // A MySQL or SQLite URL cannot be opened by the Postgres driver, so it is not offered as one.
   if (type && type !== 'postgres' && type !== 'supabase') return '';
-  const candidates = [databaseUrl, env.SUPABASE_DB_URL, env.DATABASE_URL]
+  const candidates = [databaseUrl, ...ENV_NAMES.databaseUrl.map((name) => env[name])]
     .map((value) => String(value || '').trim())
     .filter(Boolean);
   return candidates.find((value) => !isPlaceholderConnection(value)) || candidates[0] || '';
 };
 
-const serviceKeyFrom = (env = {}) =>
-  String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+// SUPABASE_SECRET_KEY first, SUPABASE_SERVICE_ROLE_KEY (the Marketplace name) as its fallback.
+const serviceKeyFrom = (env = {}) => supabaseSecretKeyFrom(env);
 
 /** Reads keys over PostgREST with whatever key is given. Resolves null when the read failed. */
 const readViaRest = async (supabaseUrl, key, keys) => {

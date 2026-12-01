@@ -53,11 +53,12 @@ export const buildMeta = (page: Partial<Page> | null, source: MetaSource): PageM
   };
 };
 
-const stripTags = (html: string) => {
-  const element = document.createElement('div');
-  element.innerHTML = html;
-  return (element.textContent || '').toLowerCase();
-};
+/**
+ * The text of `html`. Parsed by DOMParser, whose document is inert: a `<div>` in this page would run the
+ * content's `<img onerror>` in the editor of whoever opens it.
+ */
+const stripTags = (html: string) =>
+  (new DOMParser().parseFromString(html, 'text/html').body.textContent || '').toLowerCase();
 
 export type CheckStatus = 'good' | 'warn' | 'bad';
 

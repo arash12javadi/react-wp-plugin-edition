@@ -1,0 +1,174 @@
+/*
+ * Admin theme layer: one shared look for what renders inside the admin frame, on top of each
+ * screen's own CSS Module. Core screens and plugin screens style their tables, inputs and buttons
+ * separately; this sheet gives them the same table headers, row hover, focus rings, inline code
+ * and motion without touching their layout (no widths, alignment or display changes).
+ *
+ * Scope: `.rwp-admin-shell` (whole admin) and `.rwp-admin-screen` (the <main> content area), both
+ * written by AdminLayout. Global, hand-written names on purpose, like `.rwp-site`: never a
+ * generated CSS Module name (see vite.cssModules.mjs).
+ *
+ * Content previews inside the admin are left alone, so what an editor sees matches the public
+ * site: the TipTap editor (`.ProseMirror`), public layout (`.rwp-site`), page-builder widgets
+ * (`rwpb-*`) and Theme Editor blocks (`rwpt-*`). The exclusion is the `:not(:is(…) *)` part of
+ * each selector below; it also raises specificity so these rules win over a module's `.table th`.
+ */
+
+.rwp-admin-shell {
+  --rwp-admin-accent: #4f46e5;
+  --rwp-admin-accent-soft: #eef2ff;
+  --rwp-admin-ring: rgb(99 102 241 / 22%);
+  --rwp-admin-line: #e8ecf3;
+  --rwp-admin-head: #f8fafc;
+  --rwp-admin-hover: #f6f7ff;
+  --rwp-admin-muted: #64748b;
+  accent-color: var(--rwp-admin-accent);
+}
+
+.rwp-admin-shell ::selection {
+  background: rgb(99 102 241 / 22%);
+}
+
+/* ── Tables ──────────────────────────────────────────────────────────────── */
+
+.rwp-admin-screen table:not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) table) {
+  font-variant-numeric: tabular-nums;
+}
+
+.rwp-admin-screen table:not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) table) thead th {
+  background-color: var(--rwp-admin-head);
+  color: var(--rwp-admin-muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding-block: 11px;
+  border-bottom: 1px solid var(--rwp-admin-line);
+}
+
+.rwp-admin-screen table:not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) table) tbody :is(td, th) {
+  padding-block: 12px;
+  border-bottom-color: var(--rwp-admin-line);
+  transition: background-color 0.12s ease;
+}
+
+.rwp-admin-screen table:not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) table) tbody tr:last-child > :is(td, th) {
+  border-bottom-color: transparent;
+}
+
+.rwp-admin-screen table:not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) table) tbody tr:hover > :is(td, th) {
+  background-color: var(--rwp-admin-hover);
+}
+
+/* Plain links in a row (a title, an order number) read as links, not body text. */
+.rwp-admin-screen table:not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) table) tbody td a:not([class]) {
+  color: var(--rwp-admin-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.rwp-admin-screen table:not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) table) tbody td a:not([class]):hover {
+  text-decoration: underline;
+}
+
+/* ── Form controls ───────────────────────────────────────────────────────── */
+
+.rwp-admin-screen :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):not(:is(.ProseMirror, [class*="rwpb-"], [class*="rwpt-"]) *) {
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+
+.rwp-admin-screen :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):not(:disabled, :focus):not(:is(.ProseMirror, [class*="rwpb-"], [class*="rwpt-"]) *):hover {
+  border-color: #c7d2fe;
+}
+
+.rwp-admin-screen :is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea):not(:is(.ProseMirror, [class*="rwpb-"], [class*="rwpt-"]) *):focus {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 4px var(--rwp-admin-ring);
+  outline: none;
+}
+
+.rwp-admin-screen :is(input[type="checkbox"], input[type="radio"]) {
+  cursor: pointer;
+}
+
+/* ── Buttons and links ───────────────────────────────────────────────────── */
+
+.rwp-admin-shell :is(button, [role="button"], a) {
+  -webkit-tap-highlight-color: transparent;
+}
+
+.rwp-admin-screen button:not(:disabled):not(:is(.ProseMirror, [class*="rwpb-"], [class*="rwpt-"]) *) {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.08s ease, filter 0.15s ease;
+}
+
+.rwp-admin-screen button:not(:disabled):not(:is(.ProseMirror, [class*="rwpb-"], [class*="rwpt-"]) *):active {
+  transform: translateY(1px);
+}
+
+/* A visible keyboard focus everywhere in the admin, even where a module removed the outline. */
+.rwp-admin-shell :is(button, a, summary, [role="button"], [role="tab"], [tabindex]):focus-visible {
+  outline: 2px solid #6366f1;
+  outline-offset: 2px;
+}
+
+/* ── Inline code and keys ────────────────────────────────────────────────── */
+
+.rwp-admin-screen :not(pre) > code:not([class]):not(:is(.ProseMirror, .rwp-site, [class*="rwpb-"], [class*="rwpt-"]) *) {
+  padding: 0.12em 0.42em;
+  border-radius: 6px;
+  background: var(--rwp-admin-accent-soft);
+  color: #4338ca;
+  font-size: 0.86em;
+}
+
+.rwp-admin-screen kbd {
+  display: inline-block;
+  padding: 0.1em 0.45em;
+  border: 1px solid #d5dbe6;
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.82em;
+  font-family: inherit;
+}
+
+/* ── Details / summaries ─────────────────────────────────────────────────── */
+
+.rwp-admin-screen summary {
+  cursor: pointer;
+}
+
+/* ── Scrollbars ──────────────────────────────────────────────────────────── */
+
+.rwp-admin-screen * {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+/* ── Screen entrance ─────────────────────────────────────────────────────── */
+
+.rwp-admin-screen > * {
+  animation: rwp-admin-enter 0.22s ease-out both;
+}
+
+@keyframes rwp-admin-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rwp-admin-screen > * {
+    animation: none;
+  }
+
+  .rwp-admin-screen button:not(:disabled):active {
+    transform: none;
+  }
+}

@@ -39,6 +39,7 @@
  */
 import { readAiConfig } from './integrationAi.mjs';
 import { currentEdition, editionKeepsPlugin } from '../src/lib/pluginEdition.js';
+import { siteUrlFrom, supabaseSecretKeyFrom } from '../src/lib/envNames.js';
 import {
   LICENSE_GRACE_MS, PLUGIN_LICENSES_OPTION, PLUGIN_LICENSE_SHOP_URL, applyLicenseGrace, defaultActivePluginIds, licensedActivePluginIds,
   pluginLicenseAddonFor, pluginLicenseGate, pluginLicenseState, readPluginLicenses,
@@ -243,7 +244,7 @@ async function readPluginOptions(supabaseUrl, supabaseKey, { fresh = false } = {
   if (!verdict.degraded) {
     backgroundLicenseSync({
       supabaseUrl,
-      secretKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+      secretKey: supabaseSecretKeyFrom(process.env),
     }).then((result) => { if (result?.changed) optionCache.at = 0; }).catch(() => {});
   }
   return optionCache;
@@ -304,7 +305,7 @@ async function prepareEnvironment(request, activeIds) {
       await Promise.race([
         Promise.resolve().then(() => plugin.prepareEnvironment({
           supabaseUrl: request.supabase.url,
-          secretKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+          secretKey: supabaseSecretKeyFrom(process.env),
         })),
         new Promise((resolve) => { timer = setTimeout(resolve, ENVIRONMENT_TIMEOUT_MS); }),
       ]);
@@ -512,7 +513,7 @@ async function routeWithinPlugin({ request, plugin, routePath }) {
       ...request,
       params: route.params,
       json,
-      supabase: { ...request.supabase, secretKey: process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '' },
+      supabase: { ...request.supabase, secretKey: supabaseSecretKeyFrom(process.env) },
       bearerToken: String(request.headers.authorization || '').replace(/^Bearer\s+/i, ''),
       // Read per call rather than cached: an administrator who saves a key on the AI card expects the
       // very next Generate to use it, and only the routes that actually generate ever call this.
@@ -534,7 +535,8 @@ async function routeWithinPlugin({ request, plugin, routePath }) {
 
 /** Public origin for building absolute return URLs (payment redirects, email links). */
 export function resolveOrigin(headers) {
-  if (process.env.SITE_URL) return process.env.SITE_URL.replace(/\/$/, '');
+  const site = siteUrlFrom(process.env);
+  if (site) return site;
   const proto = String(headers['x-forwarded-proto'] || '').split(',')[0].trim() || 'http';
   const host = String(headers['x-forwarded-host'] || headers.host || 'localhost').split(',')[0].trim();
   return `${proto}://${host}`;

@@ -53,13 +53,28 @@ export async function centralFetch(url, init = {}, { fetchImpl = fetch, limit = 
       ? String(response.headers.get('location') || '').trim()
       : '';
     if (!REDIRECT_STATUSES.has(response?.status) || !location) return response;
+    let next;
     try {
       // Relative and absolute `Location` values are both legal, so the new address is resolved against
       // the one that was just asked rather than trusted to be absolute.
-      target = new URL(location, target).toString();
+      next = new URL(location, target);
     } catch {
       return response;
     }
+    // The request carries this site's update token, so it is only re-sent to the same site: https (or the
+    // same scheme as asked), and the same host or its www./bare twin. Anything else is answered as is,
+    // and the caller reports the platform's refusal rather than handing the token to another host.
+    if (!sameSiteRedirect(new URL(target), next)) return response;
+    target = next.toString();
   }
   return response;
+}
+
+const bareHost = (host) => host.toLowerCase().replace(/^www\./, '');
+
+/** True when `next` is the same site as `from` (same host, or only `www.` added or removed; never a downgrade). */
+export function sameSiteRedirect(from, next) {
+  if (next.protocol !== 'https:' && next.protocol !== from.protocol) return false;
+  if (from.protocol === 'https:' && next.protocol !== 'https:') return false;
+  return bareHost(next.host) === bareHost(from.host);
 }

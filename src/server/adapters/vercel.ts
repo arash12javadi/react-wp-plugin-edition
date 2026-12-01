@@ -3,7 +3,7 @@
  *
  * Deploy this as a single Node function; it adapts the Hono app to Vercel's request/response.
  */
-import { handle } from '@hono/node-server/vercel';
+import { getRequestListener } from '@hono/node-server';
 import { app } from '../index';
 import { runStartupMigrations } from '../config';
 import { runSchemaUpdateOnStart } from '../schemaUpdate';
@@ -14,4 +14,6 @@ void runStartupMigrations();
 // may be frozen once it has answered, so Dashboard → Updates → Database is the path that always completes it.
 void runSchemaUpdateOnStart();
 
-export default handle(app);
+// What `@hono/node-server/vercel`'s `handle(app)` was (that entry was removed in @hono/node-server 2):
+// a Node (req, res) listener around the app's fetch handler.
+export default getRequestListener(app.fetch);

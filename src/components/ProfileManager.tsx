@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { describeDbError, client } from '../lib/db';
+import { MIN_PASSWORD_LENGTH } from '../lib/accountEmails.js';
 import {
   emptyProfileDetails, explainProfileDetailsError, fetchProfile, fetchProfileDetails, saveProfileDetails, socialNetworks,
   type Profile, type ProfileDetails,
@@ -158,7 +159,7 @@ export default function ProfileManager({ role, embedded = false }: { role: UserR
 
       if (password) {
         if (password !== confirmPassword) throw new Error('The two passwords do not match.');
-        if (password.length < 6) throw new Error('Password must be at least 6 characters.');
+        if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
         const { error: passwordError } = await supabase.auth.updateUser({ password });
         if (passwordError) throw new Error(passwordError.message);
         messages.push('Password updated.');

@@ -1,4 +1,5 @@
 import { client } from './db';
+import { safeSitePath } from './accountEmails.js';
 import { loadCapabilityGrants } from './capabilityGrants';
 import { fetchProfile } from './profiles';
 import { canAccessAdmin } from './roles';
@@ -72,8 +73,11 @@ export const accountPageChoices = (key: AccountPageKey): AccountPageChoice[] =>
 /** What a fixed account path shows: the built-in screen, a page row, or another address. */
 export type AccountTarget = { kind: 'builtin' } | { kind: 'page'; pageId: string } | { kind: 'url'; url: string };
 
-/** Only site-relative paths and http(s) addresses; never javascript: or protocol-relative //host. */
-export const isSafeUrl = (value: string) => /^\/(?!\/)/.test(value) || /^https?:\/\//i.test(value);
+/**
+ * Only site-relative paths and http(s) addresses; never javascript:, protocol-relative //host or
+ * /\host (browsers read a backslash as a slash, so /\evil.example leaves the site).
+ */
+export const isSafeUrl = (value: string) => Boolean(safeSitePath(value)) || /^https?:\/\/[^\s\\]+$/i.test(value);
 
 export const accountTarget = (settings: SiteSettings, key: AccountPageKey): AccountTarget => {
   const id = settings[accountIdKey(key)];
@@ -88,8 +92,7 @@ export const accountTarget = (settings: SiteSettings, key: AccountPageKey): Acco
 
 /** The ?redirect= a sign-in link carried, when it is a path on this site. */
 export const requestedRedirect = () => {
-  const value = new URLSearchParams(window.location.search).get('redirect') || '';
-  return /^\/(?!\/)/.test(value) ? value : '';
+  return safeSitePath(new URLSearchParams(window.location.search).get('redirect'), '');
 };
 
 export const loginHref = (returnTo = window.location.pathname) => `/login?redirect=${encodeURIComponent(returnTo)}`;

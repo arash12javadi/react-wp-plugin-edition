@@ -1,7 +1,9 @@
 import react from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import { publicConfig } from './server/config.mjs'
+import { assertNoSecretPublicEnv } from './server/publicEnv.mjs'
 import { resolveSiteConfig } from './server/autoSetup.mjs'
+import { fillPublicCanonicalEnv } from './src/lib/envNames.js'
 import { resolveEdition } from './src/lib/pluginEdition.js'
 import { preloaderScriptTag } from './src/lib/preloader.js'
 import { generateScopedName } from './vite.cssModules.mjs'
@@ -15,6 +17,23 @@ import { apiPort, devApiServer } from './vite.devApi.mjs'
  * `PORT`, so moving the API server moves the proxy with it instead of leaving it aimed at :3000.
  */
 const apiOrigin = `http://localhost:${apiPort()}`
+
+/**
+ * The canonical public names, filled from their fallbacks before Vite reads its environment.
+ *
+ * A project created by the Vercel Marketplace's Supabase integration (`[react_wp_auto_installer]`) has
+ * `SUPABASE_URL`/`NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_ANON_KEY`/`NEXT_PUBLIC_SUPABASE_ANON_KEY`, not the
+ * `VITE_` pair the browser bundle reads. Copying them across here — Vite reads `VITE_` names out of
+ * `process.env` when it resolves the environment, after this file has loaded — means such a project builds
+ * a working site with nothing renamed. Only the public URL, the publishable key and the engine name are
+ * copied (`fillPublicCanonicalEnv` in src/lib/envNames.js); a secret never gets a `VITE_` name. The
+ * `.env.local` values are already in `process.env`: importing `server/autoSetup.mjs` loads them.
+ */
+fillPublicCanonicalEnv(process.env)
+
+// Every VITE_ variable ends up in the public JavaScript; a secret under such a name stops the build
+// (dev and production read the same .env files, so both modes are checked).
+for (const mode of ['development', 'production']) assertNoSecretPublicEnv({ ...loadEnv(mode, process.cwd(), 'VITE_'), ...process.env })
 
 /**
  * Which server `npm run dev` starts on that port.

@@ -16,6 +16,7 @@ import {
   buildSelect,
   buildUpdate,
   buildUpsert,
+  columnList,
   type SqlDialect,
 } from './sql';
 
@@ -50,7 +51,7 @@ export abstract class SqlAdapterBase implements DBAdapter {
   async update(table: string, filter: DbFilter, patch: DbRow): Promise<DbRow[]> {
     const { sql, params } = buildUpdate(table, filter, patch, this.dialect);
     if (this.dialect.returning) {
-      return this.run(`${sql}${filter.columns ? ` returning ${filter.columns}` : ''}`, params);
+      return this.run(`${sql}${filter.columns ? ` returning ${columnList(filter.columns, this.dialect)}` : ''}`, params);
     }
     return this.writeReturningRows(table, filter, () => this.run(sql, params));
   }
@@ -64,7 +65,7 @@ export abstract class SqlAdapterBase implements DBAdapter {
   async delete(table: string, filter: DbFilter): Promise<DbRow[]> {
     const { sql, params } = buildDelete(table, filter, this.dialect);
     if (this.dialect.returning) {
-      return this.run(`${sql}${filter.columns ? ` returning ${filter.columns}` : ''}`, params);
+      return this.run(`${sql}${filter.columns ? ` returning ${columnList(filter.columns, this.dialect)}` : ''}`, params);
     }
     return this.writeReturningRows(table, filter, () => this.run(sql, params));
   }

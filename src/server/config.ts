@@ -13,6 +13,7 @@
  */
 import { runtimeConfigFromEnv, type RuntimeConfig } from '../lib/runtime';
 import { configIsConfigured, ensureSiteInstalled as runAutoSetup } from '../../server/autoSetup.mjs';
+import { databaseUrlFrom, dbTypeNameFrom, supabaseUrlFrom } from '../lib/envNames.js';
 
 export function resolveServerConfig(): RuntimeConfig {
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
@@ -97,8 +98,11 @@ export async function getRuntimeConfig(): Promise<RuntimeConfig> {
   if (!cachedRuntimeConfig) {
     const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
     let base: RuntimeConfig;
-    const engine = env.VITE_DB_TYPE || env.DB_TYPE || (env.VITE_SUPABASE_URL || env.SUPABASE_URL ? 'supabase' : '');
-    if (env.DATABASE_URL && engine) {
+    // Canonical names and their fallbacks (src/lib/envNames.js): a Vercel Marketplace project that only has
+    // SUPABASE_URL and POSTGRES_URL* is read the same as one with VITE_SUPABASE_URL and DATABASE_URL.
+    const engine = dbTypeNameFrom(env) || (supabaseUrlFrom(env) ? 'supabase' : '');
+    const directUrl = engine === 'supabase' || engine === 'postgres' ? databaseUrlFrom(env) : env.DATABASE_URL;
+    if (directUrl && engine) {
       base = { ...runtimeConfigFromEnv(env), installed: true };
     } else {
       base = mergeRuntimeConfig(resolveServerConfig(), await readConfigFile());
