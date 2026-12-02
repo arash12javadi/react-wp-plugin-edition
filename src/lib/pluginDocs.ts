@@ -569,7 +569,11 @@ export const pluginDocs: Record<string, PluginDoc> = {
       },
       {
         usage: '[rwp_latest_release version="yes" title="yes" notes="yes" limit="5"]',
-        description: 'The newest release — its title, tag, date and notes — read live from GitHub on the server, with the token Settings → Updates holds, so it is current and it works for a private repository. version="no" hides the tag and its date, title="no" the release’s own name, notes="no" the notes; heading replaces the section heading. channel="beta" also offers pre-releases, and repo="owner/name" asks about another public repository instead. Without a live answer it falls back to the check Dashboard → Updates recorded, then to the repository’s public GitHub releases.',
+        description: 'The newest release — its title, tag, date and notes — read live by this site’s server, so it is current and it works for a private release repository. version="no" hides the tag and its date, title="no" the release’s own name, notes="no" the notes; heading replaces the section heading. channel="beta" also offers pre-releases, and repo="owner/name" (advanced) asks about another public repository you name instead. Without a live answer it falls back to the check Dashboard → Updates recorded.',
+      },
+      {
+        usage: '[rwp_latest_5_release]  ·  [rwp_latest_10_release notes="no" commit="no" limit="3"]',
+        description: 'The latest 5 (or 10) releases, newest first. Each shows its tag and date, the commit it was cut from, its release notes and a Download link for that exact version. The list is read by this site’s server; the page never shows a token, a repository name or a GitHub address. notes="no" and commit="no" hide those parts, limit sets how many note lines each release prints, heading replaces the heading, channel="beta" also lists pre-releases, and empty sets the sentence for nothing published. The download links point at this site’s own release API (/api/releases/<tag>/download): a ZIP of the core, without plugins, with its SHA-256 shown once it has been built.',
       },
     ],
     steps: [
@@ -580,7 +584,8 @@ export const pluginDocs: Record<string, PluginDoc> = {
       'For this site’s own updates, fill in the Vercel project (and team), paste an access token, then press Update to <version> or pick an older release to roll back to.',
       'Optional: add [react_wp_updater] to a page (for example /update) so the owners of sites this platform built can move their own project to the newest release. It needs no sign-in: their Vercel token proves they own the project, and a project without React-WP settings is refused.',
       'Optional: publish [rwp_active_installs days="30"] to show the number of sites this installation has built.',
-      'Add [rwp_latest_release] to any page to print the release this site publishes — title, tag and notes, read live from GitHub by the plugin’s own public route, so it is current and it works for a private release repository. version="no", title="no" and notes="no" hide one part each, heading replaces the section heading, and limit sets how many note lines print.',
+      'Add [rwp_latest_release] to any page to print the release this site publishes — title, tag and notes, read live by the plugin’s own public route, so it is current and it works for a private release repository. version="no", title="no" and notes="no" hide one part each, heading replaces the section heading, and limit sets how many note lines print.',
+      'Add [rwp_latest_5_release] or [rwp_latest_10_release] to a page (for example /releases) to list the latest releases with their commit, notes and a download link each. Set RWP_RELEASES_PAGE_URL to that page’s address so each release’s changelog link points at it. Downloads are public unless RWP_CENTRAL_PUBLIC_DOWNLOADS=off.',
     ],
     notes: [
       'Development edition only: it is the sign-up flow for new React-WP sites, so it never ships inside a customer’s template.',

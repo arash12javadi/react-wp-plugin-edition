@@ -8,9 +8,11 @@
  * `server/deploymentRoutes.mjs`). There is no second list and no second GitHub client: the HTTP work is
  * `fetchGithubReleases` in `server/githubReleases.mjs`.
  *
- *   - **Source.** The release repository is `updates_config.repository`, else `RWP_RELEASE_REPO`, else
- *     `arash12javadi/react-wp-plugin-edition` (public — no token needed). It is never the site's own
- *     repository and react-wp.com is never asked.
+ *   - **Source.** By default the list is read from the platform's release API (`DEFAULT_RELEASE_URL`,
+ *     overridable with `RWP_RELEASE_URL`), which is the only place that talks to GitHub: a site holds no
+ *     repository name and no GitHub credential. An owner who names a release repository on Dashboard →
+ *     Updates, or sets `RWP_RELEASE_REPO` (the platform itself does), reads GitHub directly instead. It
+ *     is never the site's own repository.
  *   - **Stable only.** Drafts and pre-releases are dropped (`isChannelRelease`), the rest is sorted by
  *     version (not by the order GitHub lists them in), and the newest five are kept.
  *   - **Cached.** GitHub limits anonymous requests per IP and serverless sites share IPs, so the list is kept
@@ -27,8 +29,11 @@ import { GithubReleaseError, fetchGithubReleases, isChannelRelease, repoFrom } f
 import { githubTokenFrom } from './integrationConfig.mjs';
 import { compareVersions } from './versions.mjs';
 
-/** The maintainer's public release repository: what a client site reads when nothing else is named. */
-export const DEFAULT_RELEASE_REPOSITORY = 'arash12javadi/react-wp-plugin-edition';
+/** The platform's public release API: what a client site reads when nothing else is named. */
+export const DEFAULT_RELEASE_URL = 'https://react-wp.com/api/releases';
+
+/** What a screen calls the default source. It names no repository and no host. */
+export const RELEASE_SOURCE_LABEL = 'React-WP releases';
 
 /** How many releases the picker offers. */
 export const RECENT_RELEASE_COUNT = 5;
@@ -72,31 +77,121 @@ const nameOf = (value) => {
 };
 
 /**
- * The repository and the optional credential a release list is read with.
+ * The release API address, or the default. Only `https://` (or `http://` on a local host) is accepted, and
+ * a value that is not a URL reads as the default rather than as something to fetch.
+ */
+export const releaseUrlFrom = (value) => {
+  const raw = str(value);
+  if (!raw) return DEFAULT_RELEASE_URL;
+  try {
+    const url = new URL(raw);
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return DEFAULT_RELEASE_URL;
+    if (url.username || url.password) return DEFAULT_RELEASE_URL;
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return DEFAULT_RELEASE_URL;
+  }
+};
+
+/**
+ * Where a release list is read from, and the optional credential it is read with.
  *
- * `githubRow` is the `github_config` row Settings → Integrations → GitHub writes. Its token is used only to
- * lift GitHub's anonymous rate limit and only on this server; its `repository` is the site's *own* code
- * repository and is deliberately ignored here, because releases never come from there.
+ * Two kinds of source, told apart by which field is set:
+ *   - `{ url }` — the platform's release API (the default). No repository name, no credential.
+ *   - `{ repo, token }` — GitHub directly: a repository named on Dashboard → Updates, or `RWP_RELEASE_REPO`
+ *     (what the platform itself sets). The token only lifts GitHub's anonymous rate limit and stays on this
+ *     server. `github_config.repository` is the site's *own* code repository and is deliberately ignored.
  *
  * @param {{ updates?: unknown, github?: unknown, env?: Record<string, string | undefined> }} input
- * @returns {{ repo: string, token: string, custom: boolean, origin: 'saved' | 'environment' | 'default' }}
+ * @returns {{ repo: string, url: string, token: string, custom: boolean, origin: 'saved' | 'environment' | 'default' }}
  */
 export const releaseSourceFrom = ({ updates, github, env } = {}) => {
   const environment = environmentOf(env);
   const row = updates && typeof updates === 'object' ? updates : {};
   const saved = nameOf(row.repository);
   const fixed = nameOf(environment.RWP_RELEASE_REPO);
-  const repo = saved || fixed || DEFAULT_RELEASE_REPOSITORY;
-  const token = str(environment.RWP_RELEASE_TOKEN) || githubTokenFrom(github);
+  const repo = saved || fixed;
+  if (!repo) {
+    return { repo: '', url: releaseUrlFrom(environment.RWP_RELEASE_URL), token: '', custom: false, origin: 'default' };
+  }
   return {
     repo,
-    token,
-    custom: repo.toLowerCase() !== DEFAULT_RELEASE_REPOSITORY.toLowerCase(),
-    origin: saved ? 'saved' : fixed ? 'environment' : 'default',
+    url: '',
+    token: str(environment.RWP_RELEASE_TOKEN) || githubTokenFrom(github),
+    custom: true,
+    origin: saved ? 'saved' : 'environment',
   };
 };
 
-/** What was last read, by repository — never holds a token. */
+const MAX_CENTRAL_BYTES = 512 * 1024;
+const CENTRAL_TIMEOUT_MS = 10_000;
+
+/** One release row of the platform's answer, or null. Only fields a screen needs; URLs are made absolute and https-only. */
+const centralRelease = (row, base) => {
+  if (!row || typeof row !== 'object') return null;
+  const tag = str(row.tag);
+  const version = str(row.version).replace(/^v/i, '') || tag.replace(/^v/i, '');
+  if (!/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(version) || tag.length > 64) return null;
+  const absolute = (value) => {
+    const text = str(value);
+    if (!text) return '';
+    try {
+      const url = new URL(text, base);
+      const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
+      return url.protocol === 'https:' || (url.protocol === 'http:' && local) ? url.href : '';
+    } catch {
+      return '';
+    }
+  };
+  return {
+    version,
+    tag: tag || `v${version}`,
+    title: str(row.title).slice(0, 200),
+    released: str(row.released || row.published_at).slice(0, 40),
+    notes: (Array.isArray(row.notes) ? row.notes : []).map((line) => String(line).slice(0, 500)).filter(Boolean).slice(0, 40),
+    changelog_url: absolute(row.changelog_url),
+    download_url: absolute(row.download_url),
+    commit: str(row.commit).slice(0, 80),
+    commit_message: str(row.commit_message).slice(0, 200),
+    sha256: /^[a-f0-9]{64}$/i.test(str(row.sha256)) ? str(row.sha256).toLowerCase() : '',
+    draft: false,
+    prerelease: row.prerelease === true,
+    critical: row.critical === true,
+  };
+};
+
+/**
+ * Reads the platform's release API (`GET <url>`): a JSON `{ releases: [...] }`. Plain `fetch` with a timeout and
+ * a size ceiling; the answer is data, never code. Throws a `GithubReleaseError`-shaped refusal with a sentence
+ * that names no repository.
+ *
+ * @param {{ url: string, fetchImpl?: typeof fetch }} input
+ */
+export async function fetchCentralReleases({ url, fetchImpl = fetch }) {
+  const base = releaseUrlFrom(url);
+  let response;
+  try {
+    response = await fetchImpl(base, { headers: { Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(CENTRAL_TIMEOUT_MS) });
+  } catch {
+    throw new ReleaseListError('The release server could not be reached just now. Try again in a minute; this site keeps its last known release until then.', 502);
+  }
+  if (!response.ok) {
+    throw new ReleaseListError(`The release server answered HTTP ${response.status}. Try again in a minute.`, response.status === 404 ? 502 : response.status >= 400 && response.status < 600 ? response.status : 502);
+  }
+  const text = await response.text();
+  if (text.length > MAX_CENTRAL_BYTES) throw new ReleaseListError('The release server sent an answer that is too large to read.', 502);
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new ReleaseListError('The release server sent an answer that is not valid JSON.', 502);
+  }
+  const rows = Array.isArray(data?.releases) ? data.releases : [];
+  return { releases: rows.map((row) => centralRelease(row, base)).filter(Boolean) };
+}
+
+/** What was last read, by source — never holds a token. */
 const cache = new Map();
 
 /** Forgets every remembered list. For tests, and for a screen that just changed the repository. */
@@ -123,28 +218,36 @@ export const recentStableReleases = (releases, limit = RECENT_RELEASE_COUNT) => 
  * @returns {Promise<{ repo: string, source: string, checked_at: string, cached: boolean, stale: boolean, warning: string, releases: any[] }>}
  */
 export async function listRecentReleases({ source, fetchImpl = fetch, now = Date.now(), force = false }) {
-  const repo = nameOf(source?.repo);
-  if (!repo) {
+  const central = !nameOf(source?.repo) && Boolean(str(source?.url));
+  const repo = central ? '' : nameOf(source?.repo);
+  if (!central && !repo) {
     throw new ReleaseListError('The release repository must look like owner/repository (or https://github.com/owner/repository). Site owner: fix it under Dashboard → Updates → Release repository.', 400);
   }
-  const token = str(source?.token);
-  const key = `${repo.toLowerCase()}|${token ? 'token' : 'anonymous'}`;
+  const url = central ? releaseUrlFrom(source.url) : '';
+  const token = central ? '' : str(source?.token);
+  const key = central ? `central|${url}` : `${repo.toLowerCase()}|${token ? 'token' : 'anonymous'}`;
   const hit = cache.get(key);
   // `force` (the Reload button) is honoured at most once every `FORCE_REFRESH_MIN_MS`, so it cannot be used
   // to spend the shared GitHub allowance.
   if (hit && (!force || now - hit.at < FORCE_REFRESH_MIN_MS) && now - hit.at < RELEASE_CACHE_MS) return { ...hit.value, cached: true, stale: false, warning: '' };
   try {
     let fetched;
-    try {
-      fetched = await fetchGithubReleases({ repo, token, fetchImpl });
-    } catch (error) {
-      // A stored token that GitHub no longer accepts must not break reading a public repository.
-      if (!token || Number(error?.status) !== 401) throw error;
-      fetched = await fetchGithubReleases({ repo, token: '', fetchImpl });
+    if (central) {
+      fetched = { ...(await fetchCentralReleases({ url, fetchImpl })), source: 'platform' };
+    } else {
+      try {
+        fetched = await fetchGithubReleases({ repo, token, fetchImpl });
+      } catch (error) {
+        // A stored token that GitHub no longer accepts must not break reading a public repository.
+        if (!token || Number(error?.status) !== 401) throw error;
+        fetched = await fetchGithubReleases({ repo, token: '', fetchImpl });
+      }
     }
     const releases = recentStableReleases(fetched.releases);
     if (!releases.length) {
-      throw new ReleaseListError(`${repo} has no stable release yet (drafts and pre-releases are not offered). Site owner: publish a release tagged like v1.2.3, or check the repository name under Dashboard → Updates → Release repository.`, 404);
+      throw new ReleaseListError(central
+        ? 'The release server has no stable release yet. Try again later.'
+        : `${repo} has no stable release yet (drafts and pre-releases are not offered). Site owner: publish a release tagged like v1.2.3, or check the repository name under Dashboard → Updates → Release repository.`, 404);
     }
     const value = { repo, source: fetched.source, checked_at: new Date(now).toISOString(), releases };
     if (cache.size >= MAX_CACHE_ENTRIES) cache.delete(cache.keys().next().value);
@@ -175,7 +278,8 @@ export const moveKindFor = (installed, version) => {
  * @param {string} installed the plain version this site runs
  */
 export const describeRecentReleases = (list, installed = '') => ({
-  repository: list.repo,
+  /** A label, never the repository: a site shows where it reads releases from without naming it. */
+  source_label: RELEASE_SOURCE_LABEL,
   checked_at: list.checked_at,
   cached: list.cached,
   stale: list.stale,
@@ -189,6 +293,7 @@ export const describeRecentReleases = (list, installed = '') => ({
     released: release.released || '',
     notes: (release.notes || []).slice(0, SHORT_NOTE_LINES).map(clip),
     changelog_url: release.changelog_url || '',
+    commit: str(release.commit).slice(0, 12),
     critical: release.critical === true,
     latest: index === 0,
     installed: compareVersions(release.version, installed || '0.0.0') === 0 && Boolean(str(installed)),

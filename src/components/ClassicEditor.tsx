@@ -18,6 +18,8 @@ interface ClassicEditorProps {
   /** The content's title. Context for the writing assistant, never inserted; '' is fine. */
   title?: string;
   disabled?: boolean;
+  /** Hands the editor to the parent once it exists (e.g. to insert text at the cursor). */
+  onEditor?: (editor: Editor | null) => void;
 }
 
 const swatches = [
@@ -53,7 +55,7 @@ function Btn({
   );
 }
 
-export default function ClassicEditor({ value, onChange, placeholder, disabled = false, title = '' }: ClassicEditorProps) {
+export default function ClassicEditor({ value, onChange, placeholder, disabled = false, title = '', onEditor }: ClassicEditorProps) {
   const [mode, setMode] = useState<'visual' | 'text'>('visual');
   const [mediaOpen, setMediaOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -107,6 +109,12 @@ export default function ClassicEditor({ value, onChange, placeholder, disabled =
     lastEmitted.current = value;
     editor.commands.setContent(value, { emitUpdate: false });
   }, [editor, mode, value]);
+
+  useEffect(() => {
+    onEditor?.(editor);
+    return () => onEditor?.(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor]);
 
   useEffect(() => {
     editor?.setEditable(!disabled);

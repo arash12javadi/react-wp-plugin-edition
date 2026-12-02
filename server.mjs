@@ -24,7 +24,7 @@ import { authorizePluginManager, deletePluginFolder, listPluginFolders, readActi
 import { InstallError, installPlugin, MAX_ZIP_BYTES } from './server/pluginInstaller.mjs';
 import { handleAdminRequest } from './server/adminRoutes.mjs';
 import { handleUpdateRequest, installedVersion as buildInstalledVersion } from './server/updateRoutes.mjs';
-import { centralConfigFrom, centralPlatformConfig, handleCentralUpdateRequest } from './server/centralUpdates.mjs';
+import { centralConfigFrom, centralPlatformConfig, handleCentralUpdateRequest, releasesRouteFrom } from './server/centralUpdates.mjs';
 import { platformInstallHandler } from './server/platformInstaller.mjs';
 import { handleSecurityRequest } from './server/securityRoutes.mjs';
 import { handleIntegrationsRequest, ownsIntegrationPath } from './server/integrationsRoutes.mjs';
@@ -938,6 +938,39 @@ const server = http.createServer(async (request, response) => {
       }
       json(request, response, 200, { success: true, skipped: Boolean(result.skipped) });
       return;
+    }
+    // The platform's public release API: `GET /api/releases`, `/api/releases/<tag>` and
+    // `/api/releases/<tag>/download`. It answers `null` on a site that is not the platform, which falls
+    // through to the ordinary 404 below.
+    if (releasesRouteFrom(url.pathname)) {
+      const centralFile = await readConfig();
+      const releases = await handleCentralUpdateRequest({
+        method: request.method,
+        pathname: url.pathname,
+        query: Object.fromEntries(url.searchParams),
+        headers: request.headers,
+        env: process.env,
+        origin: publicSite(request).origin,
+        config: await centralPlatformConfig({
+          env: process.env,
+          readOptions: {
+            databaseUrl: centralFile?.databaseUrl,
+            dbType: centralFile?.dbType,
+            supabaseUrl: centralFile?.supabaseUrl,
+            supabaseKey: centralFile?.supabasePublishableKey,
+            env: process.env,
+          },
+        }),
+      });
+      if (releases) {
+        if (releases.headers && releases.body instanceof Uint8Array) {
+          response.writeHead(releases.status, releases.headers);
+          response.end(releases.body);
+          return;
+        }
+        json(request, response, releases.status, releases.body, releases.headers || {});
+        return;
+      }
     }
     // The platform's update API: `POST /api/v1/updates/check`, the `/api/admin/updates/check` alias
     // older clients ask for, `POST /api/v1/updates/apply` for a managed site's one-click update, and

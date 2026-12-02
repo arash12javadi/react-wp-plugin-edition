@@ -90,6 +90,8 @@ export interface GithubSourceView {
   configured: boolean;
   /** Where the name came from: this screen, the deployment's environment, or the built-in default. */
   origin: 'saved' | 'environment' | 'default';
+  /** `platform`: releases come from the React-WP release server (the default). `github`: a repository the owner named. */
+  kind: 'platform' | 'github';
 }
 
 /** What this host can do with an update. `reason` is written to be shown, never parsed. */
@@ -116,6 +118,8 @@ export interface RecentRelease {
   /** The first few lines of the release notes. */
   notes: string[];
   changelog_url: string;
+  /** The short commit the release was cut from, when the release server knows it. */
+  commit?: string;
   critical: boolean;
   /** The newest release. */
   latest: boolean;
@@ -127,7 +131,8 @@ export interface RecentRelease {
 
 /** `POST /api/admin/updates/releases`: the picker's list, newest first. */
 export interface RecentReleases {
-  repository: string;
+  /** What the list is called ("React-WP releases"): never a repository name. */
+  source_label: string;
   checked_at: string;
   cached: boolean;
   /** True when GitHub could not be asked just now and the last list is shown (`warning` says why). */
@@ -142,7 +147,7 @@ export interface RecentReleases {
 export interface UpdateCheckAnswer {
   format: 'rwp-update-center';
   version: 1;
-  source: 'github';
+  source: 'github' | 'central';
   checked_at: string;
   app: {
     installed: string;

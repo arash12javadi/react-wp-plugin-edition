@@ -198,7 +198,10 @@ const recipientsFrom = (list) => String(list || '').split(',').map((item) => ite
 /** Renders and sends one account email. */
 async function sendTemplate(state, id, to, values, buttonUrl) {
   const template = state.settings.templates[id];
-  const message = renderEmailTemplate(template, values, { color: state.settings.color, footer: state.settings.footer, buttonUrl });
+  const message = renderEmailTemplate(template, values, {
+    color: state.settings.color, footer: state.settings.footer, buttonUrl,
+    logo: { url: state.settings.logo_url, width: state.settings.logo_width, alt: values.site_title },
+  });
   await sendMailWith(state.mail.config, {
     to: Array.isArray(to) ? to : [to],
     subject: message.subject,

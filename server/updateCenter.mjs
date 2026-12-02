@@ -2,9 +2,9 @@
  * The update centre: which version this site runs, which versions are published, and how an update is
  * applied.
  *
- * A client site reads its releases **directly from GitHub** — the public release repository
- * (`arash12javadi/react-wp-plugin-edition` unless Dashboard → Updates names another) — and nothing in this
- * file's route-facing half calls react-wp.com. Three jobs, one file, because the two hosts
+ * A client site reads its releases from the **React-WP release server** (`GET /api/releases`, served by
+ * `server/centralReleases.mjs`) — unless Dashboard → Updates names a release repository of the owner's own, which is
+ * then read directly from GitHub. Three jobs, one file, because the two hosts
  * (`server.mjs` and the universal engine's `src/server/routes/updates.ts`) must answer with the same JSON:
  *
  *   1. **Check.** `checkForUpdates` reads the stable release tags (`server/releaseList.mjs`: newest five,
@@ -166,7 +166,7 @@ export const updateConfigFrom = (value) => {
   return {
     /**
      * `owner/name` of the repository whose release tags this site is updated from, as named on Dashboard →
-     * Updates. Empty means the default (`DEFAULT_RELEASE_REPOSITORY`), and a value that is not a repository
+     * Updates. Empty means the React-WP release server (`DEFAULT_RELEASE_URL`), and a value that is not a repository
      * reads as empty rather than as a broken URL to fetch.
      */
     repository: repoFrom(repository) ? repository : '',
@@ -260,7 +260,7 @@ export const githubUpdateSourceFrom = (env, stored, configured, fallbackRepo = '
  *
  * An end user's answer is empty: the repository is the site owner's business.
  *
- * @param {{ repo: string, token?: string, custom?: boolean, origin?: string } | null} [source]
+ * @param {{ repo?: string, url?: string, token?: string, custom?: boolean, origin?: string } | null} [source]
  * @param {boolean} [owner=true]
  */
 export const describeGithubSource = (source, owner = true) => (owner
@@ -270,8 +270,10 @@ export const describeGithubSource = (source, owner = true) => (owner
     configured: trimmed(source?.repo).length > 0,
     /** `saved` (named on this screen), `environment` (fixed by the deployment) or `default`. */
     origin: ['saved', 'environment'].includes(source?.origin) ? source.origin : 'default',
+    /** `platform` reads the React-WP release server (the default); `github` reads the named repository directly. */
+    kind: trimmed(source?.repo) ? 'github' : 'platform',
   }
-  : { repo: '', has_token: false, configured: false, origin: 'default' });
+  : { repo: '', has_token: false, configured: false, origin: 'default', kind: trimmed(source?.repo) ? 'github' : 'platform' });
 
 /**
  * The stored configuration, read the way this deployment can read `system_settings` — through the
@@ -541,7 +543,7 @@ export async function checkForUpdates({ current, plugins, github = null, fetchIm
     }
   }
   const answer = checkAnswerFrom({
-    source: 'github',
+    source: source.repo ? 'github' : 'central',
     app: recent.releases[0],
     // Plugin releases are *reported* (the badge, the banner and the table list them) when the caller read
     // them, but never become part of the core update: `updateAvailable` stays "core only", so no core button

@@ -1,7 +1,7 @@
 /**
  * The plugin code a release does not carry.
  *
- * A customer-facing release repository (`react-wp-plugin-edition`) holds the core only: the plugins are kept
+ * A customer-facing release repository holds the core only: the plugins are kept
  * out of it on purpose, because the code that reaches a customer's Vercel project must be built and locked by
  * this platform first. Without them a build finds `server/plugins.mjs` importing folders that are not there,
  * `pruneMissingPluginImports()` drops those imports, and the site comes up with none of its plugins.

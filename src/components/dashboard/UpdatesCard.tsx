@@ -1,11 +1,11 @@
 /**
  * The in-app update card: check, choose a version, apply, and watch it happen.
  *
- * A version is published by tagging a release on GitHub, and this site reads the releases **directly from
- * GitHub** — the public release repository (`arash12javadi/react-wp-plugin-edition` unless "Release
- * repository" below names another). No account, token or update server is involved, and react-wp.com is not
- * called. The server does the reading (cached for a few minutes, with a plain sentence when GitHub limits it
- * or the repository is private), so the version compared is the version that is running.
+ * A version is published as a release, and this site reads the list from the **React-WP release server**
+ * (`react-wp.com/api/releases`, the only place that talks to GitHub). No account, token or repository name is
+ * involved on the site. An owner may point it at a repository of their own under "Advanced" below. The server
+ * does the reading (cached for a few minutes, with a plain sentence when the release server cannot be reached),
+ * so the version compared is the version that is running.
  *
  * How an update is applied is the server's decision, and the card shows which:
  *
@@ -61,9 +61,6 @@ const typicalBuildSeconds = 150;
 
 /** The countdown's upper reference, when the screen stops saying "almost there". */
 const slowBuildSeconds = 240;
-
-/** The default release repository, shown as the field's placeholder. */
-const defaultRepository = 'arash12javadi/react-wp-plugin-edition';
 
 /** A version as the release is tagged, `v2.4.1`. Used for display only; comparisons take plain versions. */
 const asTag = (version: string) => {
@@ -409,7 +406,7 @@ export default function UpdatesCard({ role, onStatus }: {
     if (!form) return;
     const repository = normaliseRepository(form.repository ?? '');
     if (isOwner && repository === null) {
-      setError(`The release repository must look like owner/repository, for example ${defaultRepository}.`);
+      setError('The custom release repository must look like owner/repository.');
       return;
     }
     setSaving(true);
@@ -562,7 +559,7 @@ export default function UpdatesCard({ role, onStatus }: {
             <h2 id="updates-card-heading">🔄 Updates</h2>
             <p className={styles.muted}>
               React-WP <code>{installedTag}</code>
-              {overview?.github?.configured && overview.github.repo ? ` · releases read from ${overview.github.repo} on GitHub` : ''}
+              {isOwner && overview?.github?.kind === 'github' && overview.github.repo ? ` · custom release source: ${overview.github.repo}` : ''}
             </p>
           </div>
           <div className={styles.buttonRow}>
@@ -706,7 +703,7 @@ export default function UpdatesCard({ role, onStatus }: {
                   ? `A Vercel or Netlify build of this site usually takes about ${Math.round(typicalBuildSeconds / 60)} minutes; it has been ${buildSeconds}s. When the new build is live, “Check again” turns this notice into the success message.`
                   : buildSeconds < slowBuildSeconds
                     ? `Longer than the usual ${Math.round(typicalBuildSeconds / 60)} minutes, which happens on a cold cache or a busy minute on the platform. Open the deploy log in the platform’s dashboard if you want to watch it.`
-                    : 'Still building, or the build failed. The platform’s dashboard has the log; when it succeeds, “Check again” compares the GitHub release against the version this build answers with.'}
+                    : 'Still building, or the build failed. The platform’s dashboard has the log; when it succeeds, “Check again” compares the latest release against the version this build answers with.'}
             </p>
             <div className={styles.buttonRow}>
               <button type="button" className={styles.secondaryButton} disabled={checking} onClick={() => void checkNow()}>
@@ -751,17 +748,9 @@ export default function UpdatesCard({ role, onStatus }: {
       <section className={styles.panel} aria-labelledby="updates-source-heading">
         <div className={styles.panelHead}>
           <div>
-            <h2 id="updates-source-heading">{isOwner ? 'Where updates come from' : 'Update schedule'}</h2>
+            <h2 id="updates-source-heading">Update schedule</h2>
             <p className={styles.muted}>
-              {isOwner ? (
-                <>
-                  React-WP releases are published on GitHub, and this site reads them straight from the release
-                  repository below. A public repository needs no account or token.
-                  {overview?.github?.has_token ? ' The GitHub token saved under Settings → Integrations → GitHub is used to avoid GitHub’s request limit.' : ''}
-                </>
-              ) : (
-                <>Choose how often this dashboard checks for new releases and whether they are announced here.</>
-              )}
+              Choose how often this dashboard checks for new React-WP releases and whether they are announced here.
             </p>
           </div>
         </div>
@@ -769,20 +758,24 @@ export default function UpdatesCard({ role, onStatus }: {
         {form ? (
           <form className={styles.formFields} onSubmit={save}>
             {isOwner && (
-              <label className={styles.field}>
-                Release repository
-                <input
-                  type="text"
-                  value={form.repository ?? ''}
-                  placeholder={defaultRepository}
-                  onChange={(event) => setForm({ ...form, repository: event.target.value })}
-                />
-                <span className={styles.help}>
-                  Where new versions are published, written <code>owner/repository</code>. Leave it empty to use{' '}
-                  <code>{defaultRepository}</code>.
-                  {overview?.github?.origin === 'environment' ? ' This site’s hosting settings name a repository, which is used while this field is empty.' : ''}
-                </span>
-              </label>
+              <details className={styles.howTo} open={Boolean(form.repository)}>
+                <summary>Advanced: use my own release source</summary>
+                <label className={styles.field}>
+                  Release repository
+                  <input
+                    type="text"
+                    value={form.repository ?? ''}
+                    placeholder="owner/repository"
+                    onChange={(event) => setForm({ ...form, repository: event.target.value })}
+                  />
+                  <span className={styles.help}>
+                    Leave this empty to receive React-WP releases from the React-WP release server, which is what almost every site wants.
+                    Only fill it in to read releases from a repository you publish yourself, written <code>owner/repository</code>.
+                    {overview?.github?.has_token ? ' The GitHub token saved under Settings → Integrations → GitHub is used to avoid GitHub’s request limit.' : ''}
+                    {overview?.github?.origin === 'environment' ? ' This site’s hosting settings name a repository, which is used while this field is empty.' : ''}
+                  </span>
+                </label>
+              </details>
             )}
 
             <label className={styles.field}>

@@ -45,6 +45,7 @@ import {
   CENTRAL_CHECK_ALIAS,
   CENTRAL_CHECK_PATH,
   CENTRAL_INSTALL_PATH,
+  RELEASES_PATH,
   centralConfigFrom,
   centralPlatformConfig,
   handleCentralUpdateRequest,
@@ -65,6 +66,14 @@ async function platformConfig() {
   const base = centralConfigFrom(process.env);
   if (base.repo) return base;
   return centralPlatformConfig({ env: process.env, readOptions: integrationReadOptions(await getRuntimeConfig()) });
+}
+
+/** The origin the caller used, for the links the public release API prints (a pinned `RWP_PUBLIC_ORIGIN` wins inside the handler). */
+function requestOrigin(c: Context): string {
+  const url = new URL(c.req.url);
+  const host = (c.req.header('x-forwarded-host') || c.req.header('host') || url.host).split(',')[0].trim();
+  const proto = (c.req.header('x-forwarded-proto') || url.protocol.replace(':', '')).split(',')[0].trim();
+  return /^[A-Za-z0-9.:[\]-]+$/.test(host) && /^https?$/.test(proto) ? `${proto}://${host}` : url.origin;
 }
 
 /**
@@ -107,6 +116,8 @@ export function registerCentralUpdateRoutes(app: Hono): boolean {
       pathname,
       headers: { authorization: c.req.header('authorization') || '' },
       body,
+      query: Object.fromEntries(new URL(c.req.url).searchParams),
+      origin: requestOrigin(c),
       env: process.env,
       config: await platformConfig(),
       install,
@@ -124,7 +135,7 @@ export function registerCentralUpdateRoutes(app: Hono): boolean {
     if (result.headers && result.body instanceof Uint8Array) {
       return c.body(new Uint8Array(result.body), (result.status ?? 200) as ContentfulStatusCode, result.headers);
     }
-    return c.json(result.body, (result.status ?? 404) as ContentfulStatusCode);
+    return c.json(result.body, (result.status ?? 404) as ContentfulStatusCode, result.headers);
   };
 
   app.post(CENTRAL_CHECK_PATH, reply);
@@ -134,6 +145,10 @@ export function registerCentralUpdateRoutes(app: Hono): boolean {
   // platform whose sites call it.
   app.post(CENTRAL_INSTALL_PATH, reply);
   if (declared) app.post(CENTRAL_CHECK_ALIAS, reply);
+  // The public release API: the handler answers `null` (a 404 below) on a deployment that is not the platform.
+  app.all(RELEASES_PATH, reply);
+  app.all(`${RELEASES_PATH}/:tag`, reply);
+  app.all(`${RELEASES_PATH}/:tag/download`, reply);
   // Every other verb on the same paths. A browser's address bar sends a GET, and until now that answered
   // the app's own not-found sentence — `No API endpoint at /api/v1/updates/apply.` — which reads as "this
   // platform publishes no update API" to the very person who configured it. `handleCentralUpdateRequest`

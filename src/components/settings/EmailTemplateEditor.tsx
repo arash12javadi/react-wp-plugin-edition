@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { placeholdersIn, renderEmailTemplate } from '../../lib/emailTemplate.js';
+import type { Editor } from '@tiptap/react';
+import ClassicEditor from '../ClassicEditor';
 import styles from './EmailTemplateEditor.module.css';
 
 /** One editable email: what `src/lib/emailTemplate.js` renders. */
@@ -26,6 +28,8 @@ export interface EmailTemplateEditorProps {
   /** The address the preview's button opens; no button is drawn without one. */
   sampleButtonUrl?: string;
   color?: string;
+  /** Logo drawn above the heading: an https:// image address and its width. */
+  logo?: { url: string; width: number; alt?: string };
   footer?: string;
   /** Hide the on/off switch for an email that is always sent. */
   showEnabled?: boolean;
@@ -41,6 +45,16 @@ export interface EmailTemplateEditorProps {
   defaultOpen?: boolean;
 }
 
+const looksLikeHtml = (text: string) => /<\/?[a-z][\s\S]*?>/i.test(text);
+
+/** Plain template text as the HTML the editor shows: blank lines are paragraphs, **text** is bold. */
+export const plainToEditorHtml = (text: string): string => {
+  if (looksLikeHtml(text)) return text;
+  const escape = (part: string) => part.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  return text.split(/\n\s*\n/).filter((paragraph) => paragraph.trim())
+    .map((paragraph) => `<p>${escape(paragraph.trim()).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>')}</p>`).join('');
+};
+
 type FieldName = 'subject' | 'heading' | 'body' | 'button_label';
 
 /**
@@ -50,16 +64,16 @@ type FieldName = 'subject' | 'heading' | 'body' | 'button_label';
  */
 export default function EmailTemplateEditor({
   label, description, recipient, placeholders, value, defaults, onChange, sampleValues = {}, sampleButtonUrl = '',
-  color, footer = '', showEnabled = true, showButton = true, previewExtraHtml = '', onTest, actions, defaultOpen = false,
+  color, logo, footer = '', showEnabled = true, showButton = true, previewExtraHtml = '', onTest, actions, defaultOpen = false,
 }: EmailTemplateEditorProps) {
   const [preview, setPreview] = useState(false);
+  const bodyEditor = useRef<Editor | null>(null);
   const [testing, setTesting] = useState(false);
   const [testMessage, setTestMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const lastField = useRef<FieldName>('body');
   const refs = {
     subject: useRef<HTMLInputElement>(null),
     heading: useRef<HTMLInputElement>(null),
-    body: useRef<HTMLTextAreaElement>(null),
     button_label: useRef<HTMLInputElement>(null),
   };
 
@@ -68,8 +82,12 @@ export default function EmailTemplateEditor({
   /** Puts `{name}` where the cursor was in the field last used. */
   const insert = (name: string) => {
     const field = lastField.current;
-    const element = refs[field].current;
     const token = `{${name}}`;
+    if (field === 'body') {
+      bodyEditor.current?.chain().focus().insertContent(token).run();
+      return;
+    }
+    const element = refs[field].current;
     const current = value[field];
     const start = element?.selectionStart ?? current.length;
     const end = element?.selectionEnd ?? current.length;
@@ -80,6 +98,9 @@ export default function EmailTemplateEditor({
     });
   };
 
+  // Plain-text wording (the defaults, older edits) opens in the editor as paragraphs; the first edit saves HTML.
+  const editorHtml = useMemo(() => plainToEditorHtml(value.body), [value.body]);
+
   const unknown = useMemo(() => {
     const allowed = new Set(placeholders);
     return [...new Set([value.subject, value.heading, value.body, value.button_label].flatMap(placeholdersIn))]
@@ -87,8 +108,8 @@ export default function EmailTemplateEditor({
   }, [placeholders, value]);
 
   const rendered = useMemo(() => (preview
-    ? renderEmailTemplate(value, sampleValues, { color, footer, buttonUrl: sampleButtonUrl, extraHtml: previewExtraHtml })
-    : null), [preview, value, sampleValues, color, footer, sampleButtonUrl, previewExtraHtml]);
+    ? renderEmailTemplate(value, sampleValues, { color, logo, footer, buttonUrl: sampleButtonUrl, extraHtml: previewExtraHtml })
+    : null), [preview, value, sampleValues, color, logo, footer, sampleButtonUrl, previewExtraHtml]);
 
   const changed = (['subject', 'heading', 'body', 'button_label'] as FieldName[]).some((field) => value[field] !== defaults[field]);
 
@@ -105,16 +126,11 @@ export default function EmailTemplateEditor({
     }
   };
 
-  const field = (name: FieldName, text: string, hint?: string) => (
+  const field = (name: Exclude<FieldName, 'body'>, text: string, hint?: string) => (
     <label className={styles.field}>
       <span>{text}</span>
-      {name === 'body' ? (
-        <textarea ref={refs.body} rows={8} value={value.body} placeholder={defaults.body}
-          onFocus={() => { lastField.current = 'body'; }} onChange={(event) => set('body', event.target.value)} />
-      ) : (
-        <input ref={refs[name] as RefObject<HTMLInputElement>} value={value[name]} placeholder={defaults[name]}
-          onFocus={() => { lastField.current = name; }} onChange={(event) => set(name, event.target.value)} />
-      )}
+      <input ref={refs[name] as RefObject<HTMLInputElement>} value={value[name]} placeholder={defaults[name]}
+        onFocus={() => { lastField.current = name; }} onChange={(event) => set(name, event.target.value)} />
       {hint && <small>{hint}</small>}
     </label>
   );
@@ -140,7 +156,12 @@ export default function EmailTemplateEditor({
         )}
         {field('subject', 'Subject')}
         {field('heading', 'Heading', 'The large text at the top of the email. Leave empty for no heading bar.')}
-        {field('body', 'Message', 'Plain text. A blank line starts a new paragraph, **text** is bold, and an https:// address becomes a link.')}
+        <div className={styles.field} onFocus={() => { lastField.current = 'body'; }}>
+          <span>Message</span>
+          <ClassicEditor value={editorHtml} onChange={(html) => set('body', html)} onEditor={(editor) => { bodyEditor.current = editor; }}
+            placeholder={defaults.body} />
+          <small>Format it like a page: headings, lists, links, colours, images from the Media Library. Click a placeholder below to insert it where the cursor is. The accent colour, logo and footer are set above.</small>
+        </div>
         {showButton && field('button_label', 'Button text', 'The button opens the link this email is about.')}
 
         <div className={styles.placeholders} aria-label="Placeholders">

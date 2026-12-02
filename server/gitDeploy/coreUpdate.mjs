@@ -55,7 +55,7 @@ async function fetchRelease(source, version, fetchImpl) {
   const tried = [];
   for (const tag of [`v${plainVersion(version)}`, plainVersion(version)]) {
     try {
-      return { tag, files: await fetchCoreReleaseFiles({ repo: source.repo, token: source.token, version: tag, fetchImpl }) };
+      return { tag, files: await fetchCoreReleaseFiles({ repo: source.repo, url: source.url, token: source.token, version: tag, fetchImpl }) };
     } catch (error) {
       tried.push(error);
       if (Number(error?.status) !== 404) break;
@@ -101,7 +101,7 @@ async function resolveBase({ recorded, packageVersion, candidates, source, next,
     try {
       return { base: await fetchRelease(source, recorded, fetchImpl), fromVersion: recorded, baseNote: '' };
     } catch (error) {
-      return { base: null, fromVersion: recorded, baseNote: `The installed release ${recorded} could not be read from ${source.repo} (${error instanceof Error ? error.message : 'unknown error'}), so every core file that differs from ${plainVersion(next.tag)} needs your decision.` };
+      return { base: null, fromVersion: recorded, baseNote: `The installed release ${recorded} could not be read from ${source.repo || 'the release server'} (${error instanceof Error ? error.message : 'unknown error'}), so every core file that differs from ${plainVersion(next.tag)} needs your decision.` };
     }
   }
   const tags = [...new Set([packageVersion, ...candidates].map(plainVersion).filter((tag) => isVersion(tag) && tag !== plainVersion(next.tag)))].slice(0, MAX_BASE_GUESSES);
@@ -131,10 +131,10 @@ const fingerprintOf = (value) => createHash('sha256').update(JSON.stringify(valu
  * @param {{ target: object, source: { repo: string, token?: string }, toVersion: string, resolutions?: Record<string, string>, baseCandidates?: string[], fetchImpl?: typeof fetch }} input
  */
 export async function planCoreUpdate({ target, source, toVersion, resolutions = {}, baseCandidates = [], fetchImpl = fetch }) {
-  if (!source?.repo) {
+  if (!source?.repo && !source?.url) {
     throw new InstallError('No release repository is configured, so there is nothing to update from. Name it on Settings → Updates (or set RWP_RELEASE_REPO).', 409);
   }
-  if (source.repo.toLowerCase() === `${target.owner}/${target.repo}`.toLowerCase()) {
+  if (source.repo && source.repo.toLowerCase() === `${target.owner}/${target.repo}`.toLowerCase()) {
     throw new InstallError(`The release repository and this site's own repository are the same (${source.repo}). A site cannot update itself from its own branch; name React-WP's release repository on Settings → Updates.`, 409);
   }
   if (!isVersion(toVersion)) throw new InstallError(`"${toVersion}" is not a release version.`, 400);
@@ -213,7 +213,8 @@ export async function planCoreUpdate({ target, source, toVersion, resolutions = 
     fromVersion,
     toVersion: plainVersion(toVersion),
     releaseTag: next.tag,
-    releaseRepository: source.repo,
+    // The platform's release API names no repository: the label is what commit messages and the screen show.
+    releaseRepository: source.repo || 'React-WP',
     writes: files.writes,
     deletions: files.deletions,
     kept: files.kept,

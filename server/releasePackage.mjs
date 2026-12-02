@@ -15,7 +15,7 @@
  * same minimal ustar/pax reader the SaaS installer uses, kept here so the two hosts and the central
  * route share one package format.
  */
-import { gunzipSync, zipSync } from 'fflate';
+import { gunzipSync, unzipSync, zipSync } from 'fflate';
 
 const GITHUB_API = 'https://api.github.com';
 const GITHUB_API_VERSION = '2022-11-28';
@@ -292,7 +292,9 @@ export async function buildCoreReleaseZip({ repo, token, version, fetchImpl = fe
  * @param {{ repo: string, token?: string, version: string, fetchImpl?: typeof fetch }} input
  * @returns {Promise<Map<string, Uint8Array>>} throws a `ReleasePackageError` (with `status`) on any refusal
  */
-export async function fetchCoreReleaseFiles({ repo, token = '', version, fetchImpl = fetch }) {
+export async function fetchCoreReleaseFiles({ repo = '', url = '', token = '', version, fetchImpl = fetch }) {
+  // No repository named: the platform's release API is the source (the default for a client site).
+  if (!trimmed(repo) && trimmed(url)) return fetchPlatformReleaseFiles({ url, version, fetchImpl });
   const target = trimmed(repo);
   if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/.test(target)) {
     throw new ReleasePackageError('The release repository is not owner/name.', 400);
@@ -310,6 +312,63 @@ export async function fetchCoreReleaseFiles({ repo, token = '', version, fetchIm
     throw new ReleasePackageError(`${target}@${trimmed(version)} has no package.json at its root, so it is not a release of this template.`, 502);
   }
   core.set('package.json', manifestAtVersion(core.get('package.json'), trimmed(version)));
+  return core;
+}
+
+const PLATFORM_PACKAGE_LIMIT_BYTES = 64 * 1024 * 1024;
+const hex = (bytes) => [...new Uint8Array(bytes)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+
+/**
+ * The core files of one release, downloaded from the platform's release API (`GET <url>/<tag>/download`).
+ *
+ * The platform answers a ZIP and its SHA-256 in `X-RWP-SHA256`; a package without that header, or whose bytes
+ * do not hash to it, is refused — a truncated or tampered download never reaches a repository or a build. The
+ * same path rules as the GitHub reader apply: entries with a `..` segment or an absolute path are dropped,
+ * `plugins/` is left out, and the size is capped before and after the read. Redirects are refused.
+ *
+ * @param {{ url: string, version: string, fetchImpl?: typeof fetch }} input
+ * @returns {Promise<Map<string, Uint8Array>>} throws a `ReleasePackageError`
+ */
+export async function fetchPlatformReleaseFiles({ url, version, fetchImpl = fetch }) {
+  const tag = trimmed(version);
+  if (!/^v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(tag)) throw new ReleasePackageError(`"${tag}" is not a release tag.`, 400);
+  const base = trimmed(url).replace(/\/+$/, '');
+  if (!/^https:\/\//i.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(base)) {
+    throw new ReleasePackageError('The release server address must be https://.', 400);
+  }
+  let response;
+  try {
+    response = await fetchImpl(`${base}/${encodeURIComponent(tag)}/download`, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+  } catch {
+    throw new ReleasePackageError('The release server could not be reached just now. Try again in a minute.', 504);
+  }
+  if (!response.ok) {
+    throw new ReleasePackageError(response.status === 404 ? `Release ${tag} is not available from the release server.` : `The release server answered HTTP ${response.status}.`, response.status === 404 ? 404 : 502);
+  }
+  const declared = Number(response.headers.get('content-length'));
+  if (Number.isFinite(declared) && declared > PLATFORM_PACKAGE_LIMIT_BYTES) throw new ReleasePackageError('The release package is larger than this server will read.', 502);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (bytes.byteLength > PLATFORM_PACKAGE_LIMIT_BYTES) throw new ReleasePackageError('The release package is larger than this server will read.', 502);
+  const expected = trimmed(response.headers.get('x-rwp-sha256')).toLowerCase();
+  if (!/^[a-f0-9]{64}$/.test(expected)) throw new ReleasePackageError('The release server did not send a checksum for the package, so it was not used.', 502);
+  if (hex(await globalThis.crypto.subtle.digest('SHA-256', bytes)) !== expected) {
+    throw new ReleasePackageError('The release package did not match its checksum, so it was not used. Try again.', 502);
+  }
+  let entries;
+  try {
+    entries = unzipSync(bytes, { filter: (file) => file.originalSize <= TARBALL_LIMIT_ENTRY });
+  } catch {
+    throw new ReleasePackageError('The release package is not a valid ZIP.', 502);
+  }
+  const core = new Map();
+  for (const [name, content] of Object.entries(entries)) {
+    if (name.endsWith('/') || name.startsWith('/') || name.split('/').includes('..') || name.includes('\\')) continue;
+    if (name === 'plugins' || name.startsWith('plugins/')) continue;
+    if (core.size >= TARBALL_LIMIT_FILES) throw new ReleasePackageError('The release package holds too many files.', 502);
+    core.set(name, new Uint8Array(content));
+  }
+  if (!core.has('package.json')) throw new ReleasePackageError(`Release ${tag} has no package.json at its root, so it is not a release of this template.`, 502);
+  core.set('package.json', manifestAtVersion(core.get('package.json'), tag));
   return core;
 }
 

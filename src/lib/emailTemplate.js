@@ -5,13 +5,14 @@
  * (`server/accountEmails.mjs`), plugin servers (`plugins/<id>/server*.mjs`, which `npm start` runs without
  * a build) and the browser, whose editors preview a template with the very function that will send it.
  *
- * A template is plain text, never HTML. The people editing it are site owners and shop managers, not
- * developers, and a text box cannot break an email's layout or smuggle markup into a customer's inbox:
+ * A template is plain text or the Classic Editor's HTML. Only a small, safe set of tags is kept (see `bodyToHtml`):
+ * other tags are shown as text, and scripts, event handlers and most styles never reach an inbox. A text box
+ * cannot break an email's layout or smuggle markup into a customer's inbox:
  *
  *   - `{placeholder}` is replaced by a value (`{site_title}`, `{order_number}` …). An unknown name is left
  *     exactly as typed, so a typo is visible in the preview instead of silently vanishing.
  *   - A blank line starts a new paragraph; a single line break stays a line break.
- *   - `**text**` is bold.
+ *   - `**text**` is bold; the Classic Editor's formatting (headings, lists, links, images, tables…) works too.
  *   - An `https://` address typed into the template becomes a link. A *value* is never turned into a link
  *     unless its placeholder is a link by name (`…_url`): a customer who calls themselves
  *     "https://phishing.example" must not become a clickable link in the shop owner's inbox.
@@ -53,36 +54,227 @@ export function placeholdersIn(text) {
 
 const link = (url, color) => `<a href="${url}" style="color:${color};word-break:break-all">${url}</a>`;
 
+// The only tags a template may use (the Classic Editor's output plus <br> and <hr>). Any other tag is shown as
+// text, and of the attributes only a link's href, an image's src/alt/width and a few safe colour/alignment
+// styles are kept: the rest (class, id, on…, target, …) is dropped.
+const INLINE_TAGS = new Set(['strong', 'b', 'em', 'i', 'u', 's', 'sub', 'sup', 'mark', 'kbd', 'code', 'small', 'span', 'a']);
+const BLOCK_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre', 'table', 'thead', 'tbody', 'tr', 'td', 'th']);
+const httpsUrl = (value) => /^https:\/\/[^\s"'<>]+$/i.test(String(value || '').trim());
+const TAG = /<(\/?)([a-z][a-z0-9]*)((?:\s[^<>]*)?)>/gi;
+const ATTRIBUTE = /([a-z][a-z0-9-]*)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/gi;
+// A tag is swapped for this private-use marker while the text is formatted, then drawn from `tokens`.
+const TOKEN = /(\d+)/g;
+
+const COLOR = /^(#[0-9a-f]{3}|#[0-9a-f]{6}|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*[\d.]+\s*)?\))$/i;
+
+const decodeEntities = (text) => String(text ?? '')
+  .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#0*39;/g, "'").replace(/&amp;/g, '&');
+
+function attributesOf(raw) {
+  const result = {};
+  String(raw || '').replace(ATTRIBUTE, (_whole, key, double, single, bare) => {
+    result[key.toLowerCase()] = decodeEntities(double ?? single ?? bare ?? '');
+    return '';
+  });
+  return result;
+}
+
+/** The safe parts of an inline style: colours, text alignment and a width. */
+function safeStyle(style) {
+  const result = {};
+  for (const declaration of String(style || '').split(';')) {
+    const at = declaration.indexOf(':');
+    if (at < 0) continue;
+    const name = declaration.slice(0, at).trim().toLowerCase();
+    const value = declaration.slice(at + 1).trim();
+    if ((name === 'color' || name === 'background-color') && COLOR.test(value)) result[name] = value;
+    else if (name === 'text-align' && /^(left|center|right|justify)$/i.test(value)) result[name] = value.toLowerCase();
+    else if (name === 'width' && /^\d{1,3}(\.\d+)?(%|px)$/i.test(value)) result[name] = value;
+  }
+  return result;
+}
+
+const css = (parts) => parts.filter(Boolean).join(';');
+const HEADING_SIZE = { h1: 24, h2: 20, h3: 17, h4: 15, h5: 14, h6: 13 };
+
 /**
- * Body text to HTML paragraphs. Values are swapped for markers first, so the template's own formatting
- * (links, bold) is applied to the template's own words only, then each value goes in escaped.
+ * Body text to HTML. The template is either plain text (`**bold**`, blank lines, bare https:// links) or the
+ * Classic Editor's HTML. Tags are replaced by markers first, and values go in escaped last, so formatting
+ * applies to the template's words only and a value can never add markup.
  */
 export function bodyToHtml(text, values = {}, { color = '#2271b1' } = {}) {
   const inserted = [];
-  const marked = String(text ?? '').replace(/\uE000/g, '').replace(PLACEHOLDER, (match, name) => {
+  const tokens = [];
+  const stack = [];
+  const linkColor = safeEmailColor(color);
+  const token = (entry) => { tokens.push(entry); return `${tokens.length - 1}`; };
+  const closeTop = () => {
+    const tag = stack.pop();
+    return token({ html: `</${tag}>`, block: BLOCK_TAGS.has(tag), delta: BLOCK_TAGS.has(tag) ? -1 : 0, anchor: tag === 'a' ? -1 : 0 });
+  };
+  const hrefOf = (raw) => {
+    const value = String(raw || '').trim();
+    const marker = /^(\d+)$/.exec(value);
+    if (marker) {
+      const [name, inner] = inserted[Number(marker[1])] || ['', ''];
+      return /_url$/.test(name) && isWebUrl(inner) ? inner.trim() : '';
+    }
+    return isWebUrl(value) || /^mailto:[^\s"'<>]+$/i.test(value) ? value : '';
+  };
+
+  const marked = String(text ?? '').replace(/[]/g, '').replace(PLACEHOLDER, (match, name) => {
     if (!has(values, name)) return match;
     inserted.push([name, String(values[name])]);
-    return `\uE000${inserted.length - 1}\uE000`;
+    return `${inserted.length - 1}`;
   });
-  const linkColor = safeEmailColor(color);
-  const html = escapeEmailHtml(marked)
-    .replace(/\bhttps?:\/\/[^\s<\uE000]*[^\s<\uE000.,;:!?)\]'"]/g, (url) => link(url, linkColor))
-    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-    .replace(MARK, (_whole, index) => {
-      const [name, value] = inserted[Number(index)] || ['', ''];
-      return /_url$/.test(name) && isWebUrl(value) ? link(escapeEmailHtml(value.trim()), linkColor) : escapeEmailHtml(value);
-    });
-  return html
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter(Boolean)
-    .map((paragraph) => `<p style="margin:0 0 16px;line-height:1.55">${paragraph.replace(/\n/g, '<br>')}</p>`)
-    .join('\n');
+  const tagged = marked.replace(TAG, (whole, slash, rawName, rawAttributes) => {
+    const tag = rawName.toLowerCase();
+    const attrs = attributesOf(rawAttributes);
+    if (tag === 'br') return slash ? '' : token({ html: '<br>', block: false, delta: 0, anchor: 0 });
+    if (tag === 'hr') return slash ? '' : token({ html: '<hr style="border:0;border-top:1px solid #ddd;margin:20px 0">', block: true, delta: 0, anchor: 0 });
+    if (tag === 'img') {
+      const src = String(attrs.src || '').trim();
+      if (slash || !httpsUrl(src)) return whole;
+      const style = safeStyle(attrs.style);
+      const rawWidth = style.width || (/^\d{1,3}$/.test(attrs.width || '') ? `${attrs.width}px` : '');
+      const width = /%$/.test(rawWidth) ? `${Math.min(parseFloat(rawWidth), 100)}%` : (rawWidth ? `${Math.min(parseFloat(rawWidth), 560)}px` : '');
+      const margin = { left: '0 auto 16px 0', right: '0 0 16px auto' }[attrs['data-align']] || '0 auto 16px';
+      return token({
+        html: `<img src="${escapeEmailHtml(src)}" alt="${escapeEmailHtml(attrs.alt || '')}" style="${css(['display:block', `margin:${margin}`, width && `width:${width}`, 'max-width:100%', 'height:auto', 'border:0'])}">`,
+        block: false, delta: 0, anchor: 0,
+      });
+    }
+    if (!INLINE_TAGS.has(tag) && !BLOCK_TAGS.has(tag)) return whole;
+    if (slash) {
+      const at = stack.lastIndexOf(tag);
+      if (at < 0) return '';
+      let out = '';
+      while (stack.length > at) out += closeTop();
+      return out;
+    }
+    const style = safeStyle(attrs.style);
+    const block = BLOCK_TAGS.has(tag);
+    const nested = stack.includes('li') || stack.includes('blockquote');
+    let html;
+    if (tag === 'a') {
+      const href = hrefOf(attrs.href);
+      if (!href || stack.includes('a')) return whole;
+      html = `<a href="${escapeEmailHtml(href)}" style="color:${linkColor}">`;
+    } else {
+      const align = style['text-align'] ? `text-align:${style['text-align']}` : '';
+      const styles = {
+        p: css([`margin:0 0 ${nested ? 6 : 16}px`, 'line-height:1.55', align]),
+        ul: 'margin:0 0 16px;padding-left:22px;line-height:1.55',
+        ol: 'margin:0 0 16px;padding-left:22px;line-height:1.55',
+        li: 'margin:0 0 6px',
+        blockquote: `margin:0 0 16px;padding:8px 16px;border-left:4px solid ${linkColor};background:#f7f7f7;line-height:1.55`,
+        pre: 'margin:0 0 16px;padding:12px;background:#f4f4f5;font-family:Consolas,monospace;font-size:13px;white-space:pre-wrap',
+        table: 'border-collapse:collapse;width:100%;margin:0 0 16px',
+        td: 'border:1px solid #ddd;padding:6px 8px;vertical-align:top',
+        th: 'border:1px solid #ddd;padding:6px 8px;background:#f7f7f7;text-align:left',
+        code: 'font-family:Consolas,monospace;background:#f4f4f5;padding:1px 4px;border-radius:3px',
+        kbd: 'font-family:Consolas,monospace;border:1px solid #ccc;border-radius:3px;padding:0 4px',
+        mark: `background:${style['background-color'] || '#fef08a'}`,
+        span: css([style.color && `color:${style.color}`, style['background-color'] && `background-color:${style['background-color']}`]),
+        small: 'font-size:85%',
+      };
+      const own = HEADING_SIZE[tag]
+        ? css([`margin:0 0 12px;font-size:${HEADING_SIZE[tag]}px;line-height:1.3`, align])
+        : styles[tag] || '';
+      html = `<${tag}${own ? ` style="${own}"` : ''}>`;
+    }
+    stack.push(tag);
+    return token({ html, block, delta: block ? 1 : 0, anchor: tag === 'a' ? 1 : 0 });
+  });
+  let rest = '';
+  while (stack.length) rest += closeTop();
+
+  const valueHtml = (index, inAnchor) => {
+    const [name, value] = inserted[Number(index)] || ['', ''];
+    return !inAnchor && /_url$/.test(name) && isWebUrl(value) ? link(escapeEmailHtml(value.trim()), linkColor) : escapeEmailHtml(value);
+  };
+  const formatText = (part, inAnchor) => {
+    let html = escapeEmailHtml(decodeEntities(part));
+    if (!inAnchor) {
+      html = html.replace(/\bhttps?:\/\/[^\s<]*[^\s<.,;:!?)\]'"]/g, (url) => link(url, linkColor));
+    }
+    return html
+      .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+      .replace(MARK, (_whole, index) => valueHtml(index, inAnchor));
+  };
+
+  // Walk text and tags in order: inline pieces build up a run, a block tag ends it. Text outside any
+  // block (plain-text templates) becomes paragraphs; text inside a block stays in it.
+  const output = [];
+  let run = '';
+  let anchors = 0;
+  let containers = 0;
+  const flush = () => {
+    if (containers > 0) {
+      if (run.trim()) output.push(run.trim().replace(/\n/g, '<br>'));
+    } else {
+      for (const paragraph of run.split(/\n\s*\n/).map((item) => item.trim()).filter(Boolean)) {
+        output.push(`<p style="margin:0 0 16px;line-height:1.55">${paragraph.replace(/\n/g, '<br>')}</p>`);
+      }
+    }
+    run = '';
+  };
+  (tagged + rest).split(TOKEN).forEach((part, index) => {
+    if (index % 2 === 0) {
+      run += formatText(part, anchors > 0);
+      return;
+    }
+    const entry = tokens[Number(part)];
+    anchors += entry.anchor;
+    if (!entry.block) {
+      run += entry.html;
+      return;
+    }
+    flush();
+    output.push(entry.html);
+    containers += entry.delta;
+  });
+  flush();
+  return output.join('\n');
 }
 
 /** The body as plain text, for the text/plain part every provider also sends. */
 export function bodyToText(text, values = {}) {
-  return fillPlaceholders(text, values).replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  const stripped = String(text ?? '')
+    .replace(/<a\b[^<>]*?\shref\s*=\s*["']([^"'<>]*)["'][^<>]*>([\s\S]*?)<\/a\s*>/gi, (_whole, href, label) => {
+      const words = label.replace(/<[^<>]*>/g, '').trim();
+      return !words || words === href.trim() ? href : `${words} (${href})`;
+    })
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\/\s*(p|h[1-6]|ul|ol|blockquote|pre|table)\s*>/gi, '\n\n')
+    .replace(/<\/\s*(tr)\s*>/gi, '\n')
+    .replace(/<\/\s*(td|th)\s*>/gi, '\t')
+    .replace(/<\s*li\b[^<>]*>/gi, '\n- ')
+    .replace(/<\s*hr\b[^<>]*>/gi, '\n\n')
+    .replace(/<\/?\s*(p|h[1-6]|ul|ol|li|blockquote|pre|table|thead|tbody|tr|td|th|strong|b|em|i|u|s|sub|sup|mark|kbd|code|small|span|img)\b[^<>]*>/gi, '');
+  return fillPlaceholders(decodeEntities(stripped), values).replace(/\*\*([^*\n]+)\*\*/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * The site's email logo from the stored account-email settings (the `rwp_account_emails` option, a JSON string
+ * or an object): `{ url, width }`, or null when none is set. Only an https:// address counts.
+ */
+export function emailLogoFrom(raw) {
+  let value = raw;
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { value = null; }
+  }
+  const url = String(value?.logo_url || '').trim();
+  return httpsUrl(url) ? { url, width: Math.min(400, Math.max(40, Math.round(Number(value.logo_width)) || 160)) } : null;
+}
+
+/** The white band with the logo above an email's heading; '' without a usable https:// logo. */
+export function emailLogoHtml(logo, alt = '') {
+  const url = String(logo?.url || '').trim();
+  if (!httpsUrl(url)) return '';
+  const width = Math.min(400, Math.max(40, Number(logo?.width) || 160));
+  return `<div style="background:#fff;padding:20px 24px;text-align:center;border-radius:6px 6px 0 0"><img src="${escapeEmailHtml(url)}" alt="${escapeEmailHtml(alt)}" width="${width}" style="display:inline-block;max-width:100%;height:auto;border:0"></div>`;
 }
 
 const clip = (value, limit) => String(value ?? '').slice(0, limit);
@@ -143,7 +335,7 @@ export function templateOverrides(definitions, templates) {
  * built and escaped itself (an order table), placed after the body.
  */
 export function renderEmailTemplate(template, values = {}, {
-  color = '#2271b1', footer = '', buttonUrl = '', extraHtml = '', extraText = '',
+  color = '#2271b1', footer = '', buttonUrl = '', extraHtml = '', extraText = '', logo = null,
 } = {}) {
   const accent = safeEmailColor(color);
   const subject = fillPlaceholders(template?.subject, values).replace(/[\r\n]+/g, ' ').trim();
@@ -154,11 +346,13 @@ export function renderEmailTemplate(template, values = {}, {
     ? `<p style="margin:24px 0"><a href="${escapeEmailHtml(url)}" style="display:inline-block;background:${accent};color:#fff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold">${escapeEmailHtml(buttonLabel)}</a></p>
       <p style="margin:0 0 16px;font-size:12px;color:#777;line-height:1.5">If the button does not work, copy this address into your browser:<br>${link(escapeEmailHtml(url), accent)}</p>`
     : '';
+  const logoBar = emailLogoHtml(logo, fillPlaceholders(logo?.alt, values));
   const footerText = fillPlaceholders(footer, values).trim();
   const html = `<!doctype html><html><body style="margin:0;background:#f5f5f5;font-family:Helvetica,Arial,sans-serif;color:#333">
   <div style="max-width:600px;margin:0 auto;padding:24px">
-    ${heading ? `<div style="background:${accent};color:#fff;padding:24px;border-radius:6px 6px 0 0"><h1 style="margin:0;font-size:22px;line-height:1.3">${escapeEmailHtml(heading)}</h1></div>` : ''}
-    <div style="background:#fff;padding:24px;border-radius:${heading ? '0 0 6px 6px' : '6px'}">
+    ${logoBar}
+    ${heading ? `<div style="background:${accent};color:#fff;padding:24px;border-radius:${logoBar ? '0' : '6px 6px 0 0'}"><h1 style="margin:0;font-size:22px;line-height:1.3">${escapeEmailHtml(heading)}</h1></div>` : ''}
+    <div style="background:#fff;padding:24px;border-radius:${heading || logoBar ? '0 0 6px 6px' : '6px'}">
       ${bodyToHtml(template?.body, values, { color: accent })}
       ${extraHtml || ''}
       ${button}

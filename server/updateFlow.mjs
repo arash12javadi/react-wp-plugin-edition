@@ -38,11 +38,15 @@ const viewOf = (stored, owner) => ({
   readable: stored.readable,
 });
 
-/** `releases` with the repository name left out when the viewer is not the owner. */
-const releasesFor = (list, installed, owner) => {
-  const view = describeRecentReleases(list, installed);
-  return owner ? view : { ...view, repository: '' };
-};
+/**
+ * `releases` as the viewer may see them. The list carries no repository name. A release page that is not the
+ * platform's own (an owner's custom repository) is a link only that owner is shown.
+ */
+const viewReleases = (view, owner, custom) => (owner || !custom
+  ? view
+  : { ...view, releases: view.releases.map((release) => ({ ...release, changelog_url: '' })) });
+
+const releasesFor = (list, installed, owner, custom = false) => viewReleases(describeRecentReleases(list, installed), owner, custom);
 
 /**
  * The answer to a check.
@@ -56,14 +60,14 @@ export async function checkResponse({ stored, installed, plugins, owner, fetchIm
     source: stored.github || releaseSourceFrom({}), fetchImpl, ids: (plugins || []).map((plugin) => plugin.id), catalogue: catalogueFrom(),
   });
   const { releases, ...rest } = await checkForUpdates({ current: { app: installed, site: '' }, plugins, github: stored.github, fetchImpl, pluginReleases });
-  return { ...rest, releases: owner ? releases : { ...releases, repository: '' }, ...viewOf(stored, owner), latestCommit };
+  return { ...rest, releases: viewReleases(releases, owner, stored.github?.custom === true), ...viewOf(stored, owner), latestCommit };
 }
 
 /** `POST /api/admin/updates/releases` — the five most recent stable releases, for the version picker. */
 export async function releasesResponse({ stored, installed, owner, force = false, fetchImpl }) {
   try {
     const list = await listRecentReleases({ source: stored.github, fetchImpl, force });
-    return releasesFor(list, installed, owner);
+    return releasesFor(list, installed, owner, stored.github?.custom === true);
   } catch (error) {
     throw toUpdateError(error);
   }

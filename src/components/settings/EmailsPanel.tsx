@@ -7,6 +7,7 @@ import {
   fetchAccountEmailStatus, loadAccountEmailSettings, saveAccountEmailSettings, sendAccountEmailTest,
   type AccountEmailSettings, type AccountEmailStatus,
 } from '../../lib/accountEmailsClient';
+import MediaManager from '../MediaManager';
 import { loadSettings } from '../../lib/settings';
 import EmailTemplateEditor, { type EditableEmailTemplate } from './EmailTemplateEditor';
 import styles from '../SiteSettings.module.css';
@@ -73,7 +74,7 @@ const supabaseHtml = (template: EditableEmailTemplate, settings: AccountEmailSet
     email: '{{ .Email }}',
     confirm_url: marker,
     reset_url: marker,
-  }, { color: settings.color, footer: settings.footer.replace(/\{site_title\}/g, siteTitle), buttonUrl: marker });
+  }, { color: settings.color, logo: { url: settings.logo_url, width: settings.logo_width, alt: siteTitle }, footer: settings.footer.replace(/\{site_title\}/g, siteTitle), buttonUrl: marker });
   return { subject: html.subject.replace(/\{\{ \.Data\.display_name \}\}/g, '').trim(), html: html.html.split(marker).join('{{ .ConfirmationURL }}') };
 };
 
@@ -87,6 +88,8 @@ export default function EmailsPanel() {
   const [status, setStatus] = useState<AccountEmailStatus | null>(null);
   const [statusError, setStatusError] = useState('');
   const [siteTitle, setSiteTitle] = useState('Your site');
+  const [siteLogo, setSiteLogo] = useState('');
+  const [pickingLogo, setPickingLogo] = useState(false);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -104,6 +107,7 @@ export default function EmailsPanel() {
     ]).then(([loaded, site]) => {
       setSettings(loaded);
       if (site?.site_title) setSiteTitle(site.site_title);
+      if (site?.site_logo) setSiteLogo(new URL(site.site_logo, window.location.origin).href);
     }).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : 'The email settings could not be loaded.'))
       .finally(() => setLoading(false));
     void refreshStatus();
@@ -246,6 +250,23 @@ export default function EmailsPanel() {
             <input type="color" value={settings.color} onChange={(event) => update('color', event.target.value)} />
           </label>
           <label>
+            Logo
+            <span className={styles.iconRow}>
+              {settings.logo_url && <img className={styles.logoPreview} src={settings.logo_url} alt="" />}
+              <input value={settings.logo_url} placeholder="https://example.com/logo.png" onChange={(event) => update('logo_url', event.target.value)} />
+              <button type="button" className={styles.secondaryButton} onClick={() => setPickingLogo(true)}>Choose from Media Library</button>
+              {siteLogo && siteLogo !== settings.logo_url && (
+                <button type="button" className={styles.secondaryButton} onClick={() => update('logo_url', siteLogo)}>Use the site logo</button>
+              )}
+              {settings.logo_url && <button type="button" className={styles.secondaryButton} onClick={() => update('logo_url', '')}>Remove</button>}
+            </span>
+            <span className={styles.help}>Shown at the top of every email this site sends: account, shop and marketplace emails. It must be an https:// address, because the email is opened away from your site. PNG or JPG works in every mail app; SVG does not.</span>
+          </label>
+          <label>
+            Logo width (pixels)
+            <input type="number" min={40} max={400} value={settings.logo_width} onChange={(event) => update('logo_width', Number(event.target.value) || 160)} />
+          </label>
+          <label>
             Footer text
             <input value={settings.footer} onChange={(event) => update('footer', event.target.value)} />
             <span className={styles.help}>Small print under every account email. {'{site_title}'} works here.</span>
@@ -271,6 +292,7 @@ export default function EmailsPanel() {
                 sampleValues={samples}
                 sampleButtonUrl={samples[definition.buttonPlaceholder as keyof typeof samples]}
                 color={settings.color}
+                logo={{ url: settings.logo_url, width: settings.logo_width, alt: siteTitle }}
                 footer={settings.footer.replace(/\{site_title\}/g, siteTitle)}
                 showEnabled={siteSends || !definition.supabaseTemplate}
                 onTest={() => sendAccountEmailTest(id, settings)}
@@ -295,6 +317,16 @@ export default function EmailsPanel() {
           <button type="submit" className={styles.saveButton} disabled={saving}>{saving ? 'Saving…' : 'Save email settings'}</button>
         </div>
       </form>
+      {pickingLogo && (
+        <MediaManager
+          heading="Choose an email logo"
+          onClose={() => setPickingLogo(false)}
+          onSelect={(item) => {
+            setPickingLogo(false);
+            update('logo_url', new URL(item.url, window.location.origin).href);
+          }}
+        />
+      )}
     </>
   );
 }

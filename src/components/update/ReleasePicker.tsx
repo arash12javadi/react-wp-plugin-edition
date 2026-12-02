@@ -133,7 +133,7 @@ export default function ReleasePicker({ state, disabled = false, name = 'rwp-rel
       })}
       {releases ? (
         <p className={styles.hint}>
-          The {releases.releases.length} most recent stable releases{releases.repository ? <> of <code>{releases.repository}</code></> : null}.{' '}
+          The {releases.releases.length} most recent stable releases{releases.source_label ? <> of {releases.source_label}</> : null}.{' '}
           <button type="button" className={styles.linkButton} disabled={loading} onClick={() => void reload(true)}>
             {loading ? 'Reading…' : 'Reload the list'}
           </button>

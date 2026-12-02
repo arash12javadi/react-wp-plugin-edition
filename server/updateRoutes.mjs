@@ -12,11 +12,11 @@
  *   POST /api/admin/system/update           apply one of those releases: deploy hook, or a self-update run
  *   GET  /api/admin/system/update-status    how a self-update run is going, plus the recent ones
  *
- * Releases are read **directly from GitHub** — `arash12javadi/react-wp-plugin-edition` unless Dashboard →
- * Updates names another repository. react-wp.com is never called from here. The optional GitHub token
- * (Settings → Integrations → GitHub) only raises GitHub's anonymous rate limit; it is read on the server and
- * never put in an answer. The browser is told which repository is read and whether a token is used, nothing
- * more.
+ * Releases are read from the **React-WP release server** (`server/releaseList.mjs`), which is the only place that
+ * talks to GitHub — unless an owner names a release repository of their own under Dashboard → Updates, which is
+ * then read directly. The optional GitHub token (Settings → Integrations → GitHub) only raises GitHub's anonymous
+ * rate limit for that custom source; it is read on the server and never put in an answer. The browser is told
+ * the source's kind (platform or custom) and whether a token is used, and never the platform's repository.
  *
  * Who may do what: any signed-in account that may manage the site can read a check; the version picker is
  * open to the platform owner; applying is the site owner's (`administrator`) alone. A site that deploys from

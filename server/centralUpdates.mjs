@@ -57,6 +57,9 @@ import { GITHUB_CONFIG_KEY, SAAS_INSTALLER_CONFIG_KEY, githubTokenFrom, saasInst
 import { readIntegrationRows } from './integrationSettings.mjs';
 import { UPDATE_CHANNELS, checkAnswerFrom, githubUpdateSourceFrom } from './updateCenter.mjs';
 import { buildCoreReleaseZip } from './releasePackage.mjs';
+import { RELEASES_PATH, handleReleasesRequest, publicReleaseOf, releasesRouteFrom } from './centralReleases.mjs';
+
+export { RELEASES_PATH, releasesRouteFrom };
 
 /** The route the platform publishes. Also `CENTRAL_CHECK_PATH` in `server/updateCenter.mjs`. */
 export const CENTRAL_CHECK_PATH = '/api/v1/updates/check';
@@ -145,6 +148,8 @@ export const centralConfigFrom = (env, stored = {}) => {
     applyEnabled: Boolean(releaseRepo) && tokens.length > 0,
     /** Whether a check may be answered without a token. `RWP_CENTRAL_PUBLIC_CHECKS=off` turns this off. */
     publicChecks,
+    /** Whether `GET /api/releases/<tag>/download` is public. `RWP_CENTRAL_PUBLIC_DOWNLOADS=off` requires a token. */
+    publicDownloads: !/^(off|false|no|0)$/i.test(trimmed(environment.RWP_CENTRAL_PUBLIC_DOWNLOADS)),
   };
 };
 
@@ -306,11 +311,11 @@ const cachedReleases = async ({ config, fetchImpl = fetch, now = Date.now() }) =
  *
  * @param {{ installedVersion?: string, release: any, channel: string, repo: string, checkedAt?: string, stale?: boolean, note?: string }} input
  */
-export const centralAnswerFrom = ({ installedVersion, release, channel, repo, checkedAt = new Date().toISOString(), stale = false, note = '' }) => {
+export const centralAnswerFrom = ({ installedVersion, release, channel, checkedAt = new Date().toISOString(), stale = false, note = '' }) => {
   const installed = trimmed(installedVersion).replace(/^v/i, '');
   return {
     ...checkAnswerFrom({
-      source: 'github',
+      source: 'central',
       app: release,
       plugins: {},
       current: { app: installed },
@@ -318,7 +323,7 @@ export const centralAnswerFrom = ({ installedVersion, release, channel, repo, ch
       error: note,
     }),
     checked_at: checkedAt,
-    repo,
+    // No repository name: a site learns the release, never where the platform keeps it.
     channel,
     stale,
   };
@@ -330,20 +335,23 @@ export const centralAnswerFrom = ({ installedVersion, release, channel, repo, ch
  *
  * @param {{ body: any, config: ReturnType<typeof centralConfigFrom>, fetchImpl?: typeof fetch, now?: number }} input
  */
-export async function centralCheckAnswer({ body, config, fetchImpl = fetch, now = Date.now() }) {
+export async function centralCheckAnswer({ body, config, fetchImpl = fetch, now = Date.now(), origin = '', env }) {
   const requested = trimmed(body?.channel).toLowerCase();
   const channel = UPDATE_CHANNELS.includes(requested) ? requested : config.channel;
   const installedVersion = trimmed(body?.installedVersion) || trimmed(body?.app?.version);
   const cache = await cachedReleases({ config, fetchImpl, now });
-  const release = latestReleaseFrom(cache.releases, { channel });
-  if (!release) {
+  const found = latestReleaseFrom(cache.releases, { channel });
+  if (!found) {
+    // Logged on this server; the caller only ever sees the generic sentence of `handleCentralUpdateRequest`.
     throw new CentralError(`No ${channel} release is published on ${cache.repo} yet. Publish a GitHub release tagged v1.0.0, and the next check will find it.`, 404);
   }
+  // The release a site sees is the platform's own view of it: links on this server, never GitHub's.
+  const view = publicReleaseOf(found, { origin, env: environmentOf(env) });
+  const release = { ...found, changelog_url: /^https:\/\//i.test(view.changelog_url) ? view.changelog_url : '', download_url: '' };
   return centralAnswerFrom({
     installedVersion,
     release,
     channel,
-    repo: cache.repo,
     checkedAt: new Date(now).toISOString(),
     stale: cache.stale === true,
     // Said to the customer in words that do not name this platform's environment variables.
@@ -411,7 +419,7 @@ const centralRefusalFor = (config, kind) => {
  * never activated an installer answers 501 with the sentence naming it, rather than shipping that code to
  * every deployment.
  *
- * @param {{ method?: string, pathname?: string, headers?: any, body?: any, env?: Record<string, string | undefined>, config?: any, fetchImpl?: typeof fetch, now?: number, install?: ((input: { body: any, config: any }) => Promise<{ status?: number, body?: any }>) | null }} input
+ * @param {{ method?: string, pathname?: string, headers?: any, body?: any, env?: Record<string, string | undefined>, config?: any, fetchImpl?: typeof fetch, now?: number, install?: ((input: { body: any, config: any }) => Promise<{ status?: number, body?: any }>) | null, query?: Record<string, string>, origin?: string }} input
  */
 export async function handleCentralUpdateRequest({
   method = 'POST',
@@ -423,8 +431,28 @@ export async function handleCentralUpdateRequest({
   fetchImpl = fetch,
   now = Date.now(),
   install = null,
+  query = {},
+  origin = '',
 } = {}) {
   const path = trimmed(String(pathname ?? '')).replace(/\/+$/, '');
+  // The public release API (`/api/releases`, `/api/releases/<tag>`, `/api/releases/<tag>/download`): GET only,
+  // no token for the list. Answered from the same cached GitHub read as a check.
+  if (releasesRouteFrom(path)) {
+    const releasesConfig = resolved || centralConfigFrom(env);
+    return handleReleasesRequest({
+      pathname: path,
+      method,
+      query,
+      config: releasesConfig,
+      env: environmentOf(env),
+      origin,
+      headers,
+      authorize: ({ headers: given, config: current }) => authorizeCentral({ headers: given, config: current }),
+      getReleases: () => cachedReleases({ config: releasesConfig, fetchImpl, now }),
+      fetchImpl,
+      now,
+    });
+  }
   const isApply = path === CENTRAL_APPLY_PATH;
   const isInstall = path === CENTRAL_INSTALL_PATH;
   if (!CENTRAL_CHECK_PATHS.includes(path) && !isApply && !isInstall) return null;
@@ -477,7 +505,7 @@ export async function handleCentralUpdateRequest({
         body: pkg.bytes,
       };
     }
-    return { status: 200, body: await centralCheckAnswer({ body, config, fetchImpl, now }) };
+    return { status: 200, body: await centralCheckAnswer({ body, config, fetchImpl, now, origin, env }) };
   } catch (error) {
     // Everything caught here is *this* deployment's problem — the repository name, the release token, a
     // rate limit, a release that has not been published yet. The detail goes to the platform's log, where

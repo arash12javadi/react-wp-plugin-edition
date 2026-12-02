@@ -161,24 +161,24 @@ export async function inspectVercel({ token, teamId = '', repository }) {
 
 /** Commits the release's core files into an empty repository. Plugins are not part of a release. */
 async function seedRepository(target, { source, version, fetchImpl }) {
-  if (!source?.repo) {
+  if (!source?.repo && !source?.url) {
     throw new InstallError('The repository is empty and no release repository is configured to fill it from. Name React-WP\'s release repository on Settings → Updates (or set RWP_RELEASE_REPO), or push this site\'s source to the repository yourself, then connect again.', 409);
   }
   let files = null;
   let lastError = null;
   for (const tag of [`v${version}`, version]) {
     try {
-      files = await fetchCoreReleaseFiles({ repo: source.repo, token: source.token, version: tag, fetchImpl });
+      files = await fetchCoreReleaseFiles({ repo: source.repo, url: source.url, token: source.token, version: tag, fetchImpl });
       break;
     } catch (error) {
       lastError = error;
       if (Number(error?.status) !== 404) break;
     }
   }
-  if (!files) throw new InstallError(`Release ${version} could not be read from ${source.repo}: ${lastError instanceof Error ? lastError.message : 'unknown error'}`, Number(lastError?.status) || 502);
+  if (!files) throw new InstallError(`Release ${version} could not be read from ${source.repo || 'the release server'}: ${lastError instanceof Error ? lastError.message : 'unknown error'}`, Number(lastError?.status) || 502);
   const base = await readBranch(target);
   return commitFiles(target, {
-    message: `Install React-WP ${version}\n\nCore files from ${source.repo}. Plugins are installed separately and committed under plugins/.`,
+    message: `Install React-WP ${version}\n\nCore files from the React-WP release. Plugins are installed separately and committed under plugins/.`,
     files: [...files].map(([path, content]) => ({ path, content })),
     base,
     pathPolicy: (path) => {

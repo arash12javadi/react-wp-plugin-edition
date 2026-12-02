@@ -173,9 +173,10 @@ export function githubTargetOrNull(githubRow, connection) {
 }
 
 /**
- * Where core releases come from: Dashboard → Updates, else RWP_RELEASE_REPO, else the public default
- * (`arash12javadi/react-wp-plugin-edition`). Never the site's own repository, and never react-wp.com. The
- * token is the site's own optional GitHub token and only lifts GitHub's anonymous rate limit.
+ * Where core releases come from: Dashboard → Updates, else RWP_RELEASE_REPO, else the React-WP release
+ * server (`RWP_RELEASE_URL`, default `https://react-wp.com/api/releases`). Never the site's own repository.
+ * The token is the site's own optional GitHub token and only lifts GitHub's anonymous rate limit for a custom
+ * repository.
  */
 const releaseSourceFor = (updatesRow, githubRow, env) => releaseSourceFrom({ updates: updatesRow, github: githubRow, env });
 

@@ -90,6 +90,9 @@ export const defaultAccountEmailSettings = Object.freeze({
   site_url: '',
   /** Colour of the email header and button. */
   color: '#2271b1',
+  /** Logo at the top of every email: an https:// image address (empty: none) and its width in pixels. */
+  logo_url: '',
+  logo_width: 160,
   /** Small print under every email; {site_title} works here too. */
   footer: '{site_title}',
   /**
@@ -152,6 +155,8 @@ export function normalizeAccountEmailSettings(stored) {
     admin_recipients: text(value.admin_recipients, '', 500),
     site_url: siteUrl(value.site_url),
     color: /^#[0-9a-f]{6}$/i.test(String(value.color || '')) ? value.color : defaults.color,
+    logo_url: /^https:\/\/[^\s"'<>]+$/i.test(String(value.logo_url || '').trim()) ? String(value.logo_url).trim().slice(0, 500) : '',
+    logo_width: Math.min(400, Math.max(40, Math.round(Number(value.logo_width)) || defaults.logo_width)),
     footer: text(value.footer, defaults.footer, 300),
     redirects: {
       confirm: safeSitePath(redirects.confirm, ''),
