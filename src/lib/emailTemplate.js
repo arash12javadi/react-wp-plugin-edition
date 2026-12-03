@@ -5,7 +5,7 @@
  * (`server/accountEmails.mjs`), plugin servers (`plugins/<id>/server*.mjs`, which `npm start` runs without
  * a build) and the browser, whose editors preview a template with the very function that will send it.
  *
- * A template is plain text or the Classic Editor's HTML. Only a small, safe set of tags is kept (see `bodyToHtml`):
+ * A template is plain text or the Classic Editor's HTML, or (layout "custom") a complete HTML email sent as written. Only a small, safe set of tags is kept (see `bodyToHtml`):
  * other tags are shown as text, and scripts, event handlers and most styles never reach an inbox. A text box
  * cannot break an email's layout or smuggle markup into a customer's inbox:
  *
@@ -25,7 +25,7 @@ const PLACEHOLDER = /\{([a-z][a-z0-9_]{0,40})\}/g;
 const MARK = /\uE000(\d+)\uE000/g;
 
 /** Field limits, so a stored row cannot grow without bound. */
-export const EMAIL_TEMPLATE_LIMITS = Object.freeze({ subject: 200, heading: 200, body: 6000, button_label: 80 });
+export const EMAIL_TEMPLATE_LIMITS = Object.freeze({ subject: 200, heading: 200, body: 6000, button_label: 80, custom_body: 60000 });
 
 export const escapeEmailHtml = (value) => String(value ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -277,6 +277,111 @@ export function emailLogoHtml(logo, alt = '') {
   return `<div style="background:#fff;padding:20px 24px;text-align:center;border-radius:6px 6px 0 0"><img src="${escapeEmailHtml(url)}" alt="${escapeEmailHtml(alt)}" width="${width}" style="display:inline-block;max-width:100%;height:auto;border:0"></div>`;
 }
 
+// -- Custom full-HTML layout ---------------------------------------------------------------------------
+// A template can be switched to "custom": its body is then the whole email, written as HTML by the owner,
+// and is sent as written (after placeholders are filled and the sanitizer below has run). Nothing of the
+// standard wrapper (header bar, logo, button, footer) is added.
+
+// Layout and typography tags an email client understands. Anything else (script, iframe, form controls, svg,
+// <link>, <base> …) is removed: scripts never run in mail, and a tag that does nothing there only invites abuse.
+const CUSTOM_TAGS = new Set([
+  'html', 'head', 'body', 'title', 'meta', 'style', 'div', 'span', 'section', 'article', 'header', 'footer', 'main', 'nav', 'center',
+  'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'caption', 'colgroup', 'col', 'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6',
+  'ul', 'ol', 'li', 'a', 'img', 'strong', 'b', 'em', 'i', 'u', 's', 'small', 'big', 'sub', 'sup', 'mark', 'kbd', 'code', 'pre',
+  'blockquote', 'font', 'figure', 'figcaption', 'address', 'abbr', 'cite', 'dl', 'dt', 'dd',
+]);
+const CUSTOM_VOID = new Set(['br', 'hr', 'img', 'meta', 'col']);
+const REMOVED_WITH_CONTENT = /<(script|iframe|object|embed|applet|noscript|template|svg|math|frameset|frame)\b[\s\S]*?(?:<\/\1\s*>|$)/gi;
+const ANY_TAG = /<(\/?)([a-zA-Z][a-zA-Z0-9:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
+
+/** CSS that cannot run script or fetch anything but an https image: no expression(), @import, escapes or other schemes. */
+function safeCss(css, block = false) {
+  const text = String(css ?? '');
+  if (/expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|@import|\\/i.test(text) || (!block && /[<>]/.test(text))) return false;
+  for (const match of text.matchAll(/url\(\s*(['"]?)([^)'"]*)\1\s*\)/gi)) {
+    if (!httpsUrl(match[2])) return false;
+  }
+  return !/url\(/i.test(text.replace(/url\(\s*(['"]?)[^)'"]*\1\s*\)/gi, ''));
+}
+
+/**
+ * Makes owner-written email HTML safe to send. Tags are rebuilt from a list, attributes are rebuilt one by
+ * one: event handlers and unknown schemes are dropped, links must be http(s)/mailto/tel, images and CSS
+ * `url()` must be https. Layout, inline CSS (background-image, padding, border-radius, gradients …) and
+ * <style> blocks are kept, so a designed email survives untouched.
+ */
+export function sanitizeEmailHtml(input) {
+  // eslint-disable-next-line no-control-regex
+  const html = String(input ?? '').replace(/\u0000/g, '').replace(REMOVED_WITH_CONTENT, '');
+  return html
+    .replace(ANY_TAG, (_whole, slash, rawName, rawAttributes) => {
+      const name = rawName.toLowerCase();
+      if (!CUSTOM_TAGS.has(name)) return '';
+      if (slash) return CUSTOM_VOID.has(name) ? '' : `</${name}>`;
+      const attributes = [];
+      for (const [key, value] of Object.entries(attributesOf(rawAttributes))) {
+        if (!/^[a-z][a-z0-9:_-]*$/.test(key) || key.startsWith('on') || key === 'srcdoc' || key === 'http-equiv' || key === 'formaction') continue;
+        // eslint-disable-next-line no-control-regex
+        const bare = value.replace(/[\u0000- ]/g, '');
+        if (key === 'href' && !/^(https?:|mailto:|tel:|#)/i.test(bare)) continue;
+        if ((key === 'src' || key === 'background' || key === 'poster') && !httpsUrl(value)) continue;
+        if (key === 'style' && !safeCss(value)) continue;
+        attributes.push(` ${key}="${escapeEmailHtml(value)}"`);
+      }
+      return `<${name}${attributes.join('')}>`;
+    })
+    .replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (whole, css) => (safeCss(css, true) ? whole : ''));
+}
+
+/** Readable text for the text/plain part of a custom email. */
+export function htmlToText(html) {
+  const stripped = String(html ?? '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<(head|style|title)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<a\b[^<>]*?\shref\s*=\s*["']([^"'<>]*)["'][^<>]*>([\s\S]*?)<\/a\s*>/gi, (_whole, href, label) => {
+      const words = label.replace(/<[^<>]*>/g, '').trim();
+      return !words || words === href.trim() ? href : `${words} (${href})`;
+    })
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<\s*li\b[^<>]*>/gi, '\n- ')
+    .replace(/<\/\s*(p|div|h[1-6]|ul|ol|li|table|tr|section|article|header|footer|blockquote|pre|center)\s*>/gi, '\n')
+    .replace(/<\/\s*(td|th)\s*>/gi, ' ')
+    .replace(/<[^<>]*>/g, '');
+  return decodeEntities(stripped).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/**
+ * The whole message for a template in custom layout: `{ subject, html, text }`. Placeholders are filled with
+ * escaped values (`{logo_url}` is the site's email logo, `{details}` is where the email's own block goes: the
+ * licence key, an order table; without it the block is added at the end), then the HTML is sanitized.
+ */
+export function renderCustomEmail(template, values = {}, { extraHtml = '', logo = null } = {}) {
+  const logoOk = httpsUrl(logo?.url);
+  const all = {
+    ...values,
+    logo_url: logoOk ? String(logo.url).trim() : '',
+    logo_width: logoOk ? String(Math.min(400, Math.max(40, Number(logo?.width) || 160))) : '',
+  };
+  const subject = fillPlaceholders(template?.subject, all).replace(/[\r\n]+/g, ' ').trim();
+  const block = String(extraHtml || '');
+  let usedDetails = false;
+  let source = String(template?.body ?? '').replace(PLACEHOLDER, (match, name) => {
+    if (name === 'details') {
+      usedDetails = true;
+      return block;
+    }
+    return has(all, name) ? escapeEmailHtml(all[name]) : match;
+  });
+  if (block && !usedDetails) {
+    const end = source.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
+    source = end >= 0 ? `${source.slice(0, end)}${block}${source.slice(end)}` : `${source}${block}`;
+  }
+  let html = sanitizeEmailHtml(source);
+  if (!/<html[\s>]/i.test(html)) html = `<html><body style="margin:0">${html}</body></html>`;
+  if (!/^\s*<!doctype/i.test(html)) html = `<!doctype html>${html}`;
+  return { subject, html, text: htmlToText(html) };
+}
+
 const clip = (value, limit) => String(value ?? '').slice(0, limit);
 
 /**
@@ -285,12 +390,15 @@ const clip = (value, limit) => String(value ?? '').slice(0, limit);
  */
 export function mergeEmailTemplate(defaults, stored) {
   const value = stored && typeof stored === 'object' ? stored : {};
+  const layout = value.layout === 'custom' ? 'custom' : 'standard';
   const pick = (field) => {
     const text = typeof value[field] === 'string' ? value[field] : '';
-    return clip(text.trim() ? text : (defaults?.[field] ?? ''), EMAIL_TEMPLATE_LIMITS[field] || 6000);
+    const limit = field === 'body' && layout === 'custom' ? EMAIL_TEMPLATE_LIMITS.custom_body : (EMAIL_TEMPLATE_LIMITS[field] || 6000);
+    return clip(text.trim() ? text : (defaults?.[field] ?? ''), limit);
   };
   return {
     enabled: typeof value.enabled === 'boolean' ? value.enabled : defaults?.enabled !== false,
+    layout,
     subject: pick('subject'),
     heading: pick('heading'),
     body: pick('body'),
@@ -317,8 +425,10 @@ export function templateOverrides(definitions, templates) {
     if (!current) continue;
     const defaults = mergeEmailTemplate(definition.defaults, {});
     const changed = {};
+    const custom = current.layout === 'custom';
+    if (custom) changed.layout = 'custom';
     for (const field of ['subject', 'heading', 'body', 'button_label']) {
-      const text = clip(current[field], EMAIL_TEMPLATE_LIMITS[field]);
+      const text = clip(current[field], field === 'body' && custom ? EMAIL_TEMPLATE_LIMITS.custom_body : EMAIL_TEMPLATE_LIMITS[field]);
       if (text.trim() && text !== defaults[field]) changed[field] = text;
     }
     if (typeof current.enabled === 'boolean' && current.enabled !== defaults.enabled) changed.enabled = current.enabled;
@@ -337,6 +447,7 @@ export function templateOverrides(definitions, templates) {
 export function renderEmailTemplate(template, values = {}, {
   color = '#2271b1', footer = '', buttonUrl = '', extraHtml = '', extraText = '', logo = null,
 } = {}) {
+  if (template?.layout === 'custom') return renderCustomEmail(template, values, { extraHtml, logo });
   const accent = safeEmailColor(color);
   const subject = fillPlaceholders(template?.subject, values).replace(/[\r\n]+/g, ' ').trim();
   const heading = fillPlaceholders(template?.heading, values).trim();

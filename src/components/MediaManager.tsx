@@ -14,6 +14,7 @@ import {
 } from '../lib/mediaFolders';
 import FolderSidebar, { MEDIA_DRAG_TYPE, type FolderDeleteChoice, type FolderNode } from './media/FolderSidebar';
 import { fireAttachmentAdded, fireAttachmentDeleting, fireAttachmentUpdated, type MediaRow } from '../lib/rwp-api/mediaEvents';
+import { applyFilters } from '../core/hooks';
 import styles from './MediaManager.module.css';
 
 type Tab = 'library' | 'upload' | 'url';
@@ -348,7 +349,15 @@ export default function MediaManager({ onSelect, onSelectMany, onClose, heading 
       }
 
       setProgress(0);
-      const list = Array.from(files);
+      // Plugins may change the files before anything is sent (the image convertor offers WebP/AVIF here). The filter gets
+      // the files and may return a promise; an empty list means the person cancelled. Nothing listens without such a plugin.
+      const list = await Promise.resolve(
+        applyFilters<File[] | Promise<File[]>>('rwp_media_upload_files', Array.from(files), { provider: uploadProvider }),
+      );
+      if (!list.length) {
+        setFeedback('Upload cancelled. Nothing was sent.');
+        return;
+      }
       const folder = folderSupport ? normalizeMediaFolder(uploadFolder) : undefined;
       // The library folder and the provider folder are two different things. `folder` is stored
       // on the row and can be changed later by moving the item; the provider folder is fixed at

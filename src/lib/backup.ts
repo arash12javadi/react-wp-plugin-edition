@@ -4,6 +4,7 @@ import { loadSettings } from './settings';
 import { fetchMediaStorageConfig, uploadCredentialsFrom, uploadToCloudinary, uploadToImageKit } from './uploads';
 import { siteMediaFolder } from './mediaScope';
 import type { MediaItem } from './types';
+import { areaSize, backupAreas, sliceArea, type AreaBackup, type BackupArea } from './backupAreas';
 
 /**
  * A backup is a ZIP holding backup.json (every table, from rwp_backup_export) and, optionally,
@@ -330,3 +331,102 @@ export const summarizeBackup = (data: BackupData) => {
     mediaFiles: data.media_files?.length ?? 0,
   };
 };
+
+// ---------------------------------------------------------------------------------------------------
+// Back up one area, or every area as separate files (Settings → Backup → Back up one area)
+
+const stampNow = () => new Date().toISOString().slice(0, 16).replace(/[T:]/g, '-');
+
+const slugOf = (title: string) => (title || 'site').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'site';
+
+async function exportEverything(onProgress: Progress) {
+  onProgress('Reading the database…');
+  const { data, error } = await client.rpc('rwp_backup_export');
+  if (error) throw new Error(explainRpcError(error, 'export'));
+  const full = data as BackupData;
+  full.site = { title: optionValue(full, 'site_title'), origin: window.location.origin };
+  return full;
+}
+
+/** Downloads the library files of a backup into a ZIP, as createBackup does. Failed downloads are reported. */
+async function addMediaFiles(zip: Zippable, mediaRows: MediaItem[], onProgress: Progress) {
+  const hosted = mediaRows.filter((item) => item.provider !== 'external');
+  const files: Array<{ media_id: string; path: string }> = [];
+  const failed: string[] = [];
+  let done = 0;
+  await eachLimited(hosted, 4, async (item) => {
+    const label = item.file_name || urlFileName(item.url) || item.url;
+    try {
+      const response = await fetch(item.url);
+      if (!response.ok) throw new Error(`the server answered HTTP ${response.status}`);
+      const path = `media/${item.id}-${safeFileName(urlFileName(item.url) || item.file_name || 'file')}`;
+      zip[path] = [new Uint8Array(await response.arrayBuffer()), { level: 0 }];
+      files.push({ media_id: item.id, path });
+    } catch (downloadError) {
+      failed.push(`${label}: ${downloadError instanceof TypeError ? 'the browser could not download it' : errorText(downloadError)}`);
+    } finally {
+      done += 1;
+      onProgress(`Downloading media ${done} of ${hosted.length}…`);
+    }
+  });
+  return { files, failed };
+}
+
+export interface AreaExportResult {
+  blob: Blob;
+  fileName: string;
+  size: { rows: number; settings: number; tables: number };
+  mediaIncluded: number;
+  failed: string[];
+}
+
+/** One area as a file: a small .json, or a .zip when the media files come with it. */
+export async function createAreaBackup(area: BackupArea, includeMedia: boolean, onProgress: Progress): Promise<AreaExportResult> {
+  const full = await exportEverything(onProgress);
+  const backup = sliceArea(full, area, full.site);
+  const slug = slugOf(full.site?.title || '');
+  const base = `react-wp-${area.id}-${slug}-${stampNow()}`;
+  const size = areaSize(backup);
+  if (!(area.media && includeMedia)) {
+    return { blob: new Blob([JSON.stringify(backup)], { type: 'application/json' }), fileName: `${base}.json`, size, mediaIncluded: 0, failed: [] };
+  }
+  const zip: Zippable = {};
+  const { files, failed } = await addMediaFiles(zip, (backup.tables.media || []) as unknown as MediaItem[], onProgress);
+  zip['media-files.json'] = [strToU8(JSON.stringify(files)), { level: 6 }];
+  zip['backup.json'] = [strToU8(JSON.stringify(backup)), { level: 6 }];
+  return { blob: new Blob([zipSync(zip)], { type: 'application/zip' }), fileName: `${base}.zip`, size, mediaIncluded: files.length, failed };
+}
+
+/** Every area as its own .json inside one ZIP (areas/<id>.json), so one area can be restored without the rest. */
+export async function createAllAreasBackup(includeMedia: boolean, onProgress: Progress): Promise<AreaExportResult> {
+  const full = await exportEverything(onProgress);
+  const zip: Zippable = {};
+  const total = { rows: 0, settings: 0, tables: 0 };
+  const index: Array<{ area: string; label: string; file: string; rows: number; settings: number }> = [];
+  for (const area of backupAreas) {
+    const backup = sliceArea(full, area, full.site);
+    const size = areaSize(backup);
+    if (!size.rows && !size.settings) continue;
+    zip[`areas/${area.id}.json`] = [strToU8(JSON.stringify(backup)), { level: 6 }];
+    index.push({ area: area.id, label: area.label, file: `areas/${area.id}.json`, rows: size.rows, settings: size.settings });
+    total.rows += size.rows;
+    total.settings += size.settings;
+    total.tables += size.tables;
+  }
+  let mediaIncluded = 0;
+  let failed: string[] = [];
+  if (includeMedia) {
+    const result = await addMediaFiles(zip, (full.tables.media || []) as unknown as MediaItem[], onProgress);
+    zip['media-files.json'] = [strToU8(JSON.stringify(result.files)), { level: 6 }];
+    mediaIncluded = result.files.length;
+    failed = result.failed;
+  }
+  zip['index.json'] = [strToU8(JSON.stringify({
+    format: 'react-wp-area-backups', version: 1, created_at: new Date().toISOString(), site: full.site, areas: index,
+    note: 'Unzip, then Settings → Backup → Import accepts any one areas/<name>.json file. For the whole site in one step use the full backup.',
+  }, null, 2)), { level: 6 }];
+  const fileName = `react-wp-all-areas-${slugOf(full.site?.title || '')}-${stampNow()}.zip`;
+  return { blob: new Blob([zipSync(zip)], { type: 'application/zip' }), fileName, size: total, mediaIncluded, failed };
+}
+
+export type { AreaBackup };

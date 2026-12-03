@@ -7,6 +7,8 @@ import styles from './EmailTemplateEditor.module.css';
 /** One editable email: what `src/lib/emailTemplate.js` renders. */
 export interface EditableEmailTemplate {
   enabled: boolean;
+  /** 'custom': the message is a complete HTML email, sent as written (no header bar, logo, button or footer added). */
+  layout?: 'standard' | 'custom';
   subject: string;
   heading: string;
   body: string;
@@ -55,6 +57,22 @@ export const plainToEditorHtml = (text: string): string => {
     .map((paragraph) => `<p>${escape(paragraph.trim()).replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>')}</p>`).join('');
 };
 
+/** A complete, editable email to start the custom layout from. Placeholders are filled when it is sent. */
+const starterLayout = (bodyHtml: string, buttonPlaceholder: string, accent: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f5f5;padding:24px 0">
+  <tr><td align="center">
+    <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border-radius:8px;overflow:hidden;font-family:Helvetica,Arial,sans-serif">
+      <tr><td align="center" style="padding:24px"><img src="{logo_url}" width="{logo_width}" alt="{site_title}" style="display:block;border:0;max-width:100%"></td></tr>
+      <tr><td style="background:${accent};padding:32px 24px;color:#ffffff"><h1 style="margin:0;font-size:24px;line-height:1.3">{site_title}</h1></td></tr>
+      <tr><td style="padding:24px;font-size:16px;line-height:1.55;color:#333333">
+        ${bodyHtml}
+        {details}
+      </td></tr>${buttonPlaceholder ? `
+      <tr><td align="center" style="padding:0 24px 32px"><a href="{${buttonPlaceholder}}" style="display:inline-block;background:${accent};color:#ffffff;text-decoration:none;padding:12px 24px;border-radius:6px;font-weight:bold">Open</a></td></tr>` : ''}
+      <tr><td align="center" style="padding:16px 24px;background:#f0f0f1;color:#777777;font-size:12px">{site_title}</td></tr>
+    </table>
+  </td></tr>
+</table>`;
+
 type FieldName = 'subject' | 'heading' | 'body' | 'button_label';
 
 /**
@@ -77,17 +95,31 @@ export default function EmailTemplateEditor({
     button_label: useRef<HTMLInputElement>(null),
   };
 
+  const custom = value.layout === 'custom';
+  const sourceRef = useRef<HTMLTextAreaElement>(null);
+  const buttonPlaceholder = placeholders.find((name) => /_url$/.test(name)) || '';
+
   const set = (field: keyof EditableEmailTemplate, next: string | boolean) => onChange({ ...value, [field]: next });
+
+  const chooseLayout = (layout: 'standard' | 'custom') => {
+    if (layout === (value.layout || 'standard')) return;
+    if (layout === 'custom') {
+      const words = plainToEditorHtml(value.body);
+      onChange({ ...value, layout, body: looksLikeHtml(value.body) && /<(table|div)\b/i.test(value.body) ? value.body : starterLayout(words, buttonPlaceholder, color || '#2271b1') });
+    } else {
+      onChange({ ...value, layout, body: defaults.body });
+    }
+  };
 
   /** Puts `{name}` where the cursor was in the field last used. */
   const insert = (name: string) => {
     const field = lastField.current;
     const token = `{${name}}`;
-    if (field === 'body') {
+    if (field === 'body' && !custom) {
       bodyEditor.current?.chain().focus().insertContent(token).run();
       return;
     }
-    const element = refs[field].current;
+    const element = field === 'body' ? sourceRef.current : refs[field].current;
     const current = value[field];
     const start = element?.selectionStart ?? current.length;
     const end = element?.selectionEnd ?? current.length;
@@ -102,16 +134,17 @@ export default function EmailTemplateEditor({
   const editorHtml = useMemo(() => plainToEditorHtml(value.body), [value.body]);
 
   const unknown = useMemo(() => {
-    const allowed = new Set(placeholders);
+    const allowed = new Set([...placeholders, ...(custom ? ['logo_url', 'logo_width', 'details'] : [])]);
     return [...new Set([value.subject, value.heading, value.body, value.button_label].flatMap(placeholdersIn))]
       .filter((name) => !allowed.has(name));
-  }, [placeholders, value]);
+  }, [placeholders, value, custom]);
 
   const rendered = useMemo(() => (preview
     ? renderEmailTemplate(value, sampleValues, { color, logo, footer, buttonUrl: sampleButtonUrl, extraHtml: previewExtraHtml })
     : null), [preview, value, sampleValues, color, logo, footer, sampleButtonUrl, previewExtraHtml]);
 
-  const changed = (['subject', 'heading', 'body', 'button_label'] as FieldName[]).some((field) => value[field] !== defaults[field]);
+  const changed = (['subject', 'heading', 'body', 'button_label'] as FieldName[]).some((field) => value[field] !== defaults[field])
+    || (value.layout || 'standard') !== (defaults.layout || 'standard');
 
   const test = async () => {
     if (!onTest) return;
@@ -154,19 +187,44 @@ export default function EmailTemplateEditor({
             Send this email
           </label>
         )}
+        <fieldset className={styles.layoutChoice}>
+          <legend>Layout</legend>
+          <label>
+            <input type="radio" name={`layout-${label}`} checked={!custom} onChange={() => chooseLayout('standard')} />
+            Standard: your text inside the site's header, logo, button and footer
+          </label>
+          <label>
+            <input type="radio" name={`layout-${label}`} checked={custom} onChange={() => chooseLayout('custom')} />
+            Custom HTML: the whole email, sent exactly as you write it
+          </label>
+        </fieldset>
         {field('subject', 'Subject')}
-        {field('heading', 'Heading', 'The large text at the top of the email. Leave empty for no heading bar.')}
+        {!custom && field('heading', 'Heading', 'The large text at the top of the email. Leave empty for no heading bar.')}
+        {custom ? (
+          <label className={styles.field}>
+            <span>HTML of the whole email</span>
+            <textarea ref={sourceRef} className={styles.source} rows={20} spellCheck={false} value={value.body}
+              onFocus={() => { lastField.current = 'body'; }} onChange={(event) => set('body', event.target.value)} />
+            <small>
+              Sent as written: tables, divs, inline CSS, background images, gradients and a style block all work. Use https:// for
+              images. Scripts, iframes, forms and event handlers are removed, and so are links and CSS that are not http(s).
+              {'{logo_url}'} and {'{logo_width}'} are the logo set under Look; {'{details}'} marks where this email's own block goes
+              (an order table, a licence key). Without it, that block is added at the end.
+            </small>
+          </label>
+        ) : (
         <div className={styles.field} onFocus={() => { lastField.current = 'body'; }}>
           <span>Message</span>
           <ClassicEditor value={editorHtml} onChange={(html) => set('body', html)} onEditor={(editor) => { bodyEditor.current = editor; }}
             placeholder={defaults.body} />
-          <small>Format it like a page: headings, lists, links, colours, images from the Media Library. Click a placeholder below to insert it where the cursor is. The accent colour, logo and footer are set above.</small>
+          <small>Format it like a page: headings, lists, links, colours, images from the Media Library. Click a placeholder below to insert it where the cursor is. The accent colour, logo and footer are set above. For a fully designed email, choose Custom HTML above.</small>
         </div>
-        {showButton && field('button_label', 'Button text', 'The button opens the link this email is about.')}
+        )}
+        {showButton && !custom && field('button_label', 'Button text', 'The button opens the link this email is about.')}
 
         <div className={styles.placeholders} aria-label="Placeholders">
           <span>Insert:</span>
-          {placeholders.map((name) => (
+          {[...placeholders, ...(custom ? ['logo_url', 'logo_width', 'details'] : [])].map((name) => (
             <button key={name} type="button" className={styles.chip} onClick={() => insert(name)} title={`Insert {${name}} where the cursor is`}>
               {`{${name}}`}
             </button>

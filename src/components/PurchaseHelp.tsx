@@ -39,7 +39,10 @@ export default function PurchaseHelp({ pluginId, name, overview, onChanged }: {
     ? overview.refunds.find((row) => row.transaction_id === order.id && REFUND_OPEN.includes(row.status)) || null
     : null;
   const refundStatus = refundTicket?.refund_status || refundRequest?.status || '';
-  const canRefund = !refundStatus && (developer ? developer.status === 'active' : Boolean(order));
+  const windowDays = developer?.refund_days || 28;
+  // A developer who sells without refunds, or refunds on request only inside a period that has passed, is not asked: the message button stays.
+  const sellerRefunds = !developer || developer.refund_mode !== 'none';
+  const canRefund = !refundStatus && sellerRefunds && (developer ? developer.status === 'active' : Boolean(order));
   const withinWindow = developer ? developer.within_refund_window : Boolean(order?.within_refund_window);
   const canEscalate = refundStatus === 'declined' || (!withinWindow && refundStatus === 'requested');
   const seller = developer?.seller_domain || 'the seller';
@@ -70,7 +73,7 @@ export default function PurchaseHelp({ pluginId, name, overview, onChanged }: {
       if (developer) {
         await openBuyerTicket({ kind: 'refund', purchase_id: developer.id, message: text.trim() });
         return withinWindow
-          ? `Within 28 days the refund is owed to you: ${seller} has been told to send it back to how you paid.`
+          ? `Within ${windowDays} days the refund is owed to you: ${seller} has been told to send it back to how you paid.`
           : `Your request was sent to ${seller}. If they decline, you can ask react-wp.com to decide.`;
       }
       const answer = await requestOrderRefund(order!.id, text.trim());
@@ -152,8 +155,8 @@ export default function PurchaseHelp({ pluginId, name, overview, onChanged }: {
           {mode === 'refund' && (
             <p className={styles.muted}>
               {withinWindow
-                ? 'Within 28 days of the purchase you get your money back without discussion: a reason is optional.'
-                : 'More than 28 days have passed: say why (at least 10 characters). The seller answers; if they decline, react-wp.com can decide.'}
+                ? `Within ${windowDays} days of the purchase you get your money back without discussion: a reason is optional.`
+                : `More than ${windowDays} days have passed: say why (at least 10 characters). The seller answers; if they decline, react-wp.com can decide.`}
             </p>
           )}
           <textarea id={`help-${pluginId}`} className={styles.textarea} rows={4} maxLength={4000} value={text} onChange={(event) => setText(event.target.value)} />

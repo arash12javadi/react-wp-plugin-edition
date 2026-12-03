@@ -34,6 +34,9 @@ export interface BuyerDeveloperPurchase {
   refunded_amount: number;
   created_at: string;
   within_refund_window: boolean;
+  /** The developer's own refund terms (react-wp.com sends them; an older one does not, which reads as 28 days with refunds on). */
+  refund_mode?: 'automatic' | 'review' | 'none';
+  refund_days?: number;
 }
 
 export interface BuyerRefundRequest {

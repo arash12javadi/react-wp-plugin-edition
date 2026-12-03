@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { describeDbError, client } from '../../lib/db';
 import {
   createBackup,
+  createAllAreasBackup,
+  createAreaBackup,
   formatBackupDate,
   mediaUploadReadiness,
   isPluginDataBackup,
@@ -11,6 +13,7 @@ import {
   type LoadedBackup,
   type RestoreReport,
 } from '../../lib/backup';
+import { backupAreas, type BackupArea } from '../../lib/backupAreas';
 import { downloadBlob } from '../../lib/download';
 import { formatBytes } from '../../lib/uploads';
 import styles from '../SiteSettings.module.css';
@@ -54,7 +57,31 @@ export default function BackupPanel() {
     })();
   }, []);
 
-  const busy = exporting || restoring;
+  const [areaBusy, setAreaBusy] = useState('');
+  const [areaProgress, setAreaProgress] = useState('');
+  const [areaError, setAreaError] = useState('');
+  const [areaDone, setAreaDone] = useState<{ fileName: string; size: number; rows: number; settings: number; mediaIncluded: number; failed: string[] } | null>(null);
+  const [areaMedia, setAreaMedia] = useState(false);
+
+  const busy = exporting || restoring || Boolean(areaBusy);
+
+  const runArea = async (area: BackupArea | null) => {
+    setAreaBusy(area?.id || 'all');
+    setAreaError('');
+    setAreaDone(null);
+    try {
+      const result = area
+        ? await createAreaBackup(area, areaMedia, setAreaProgress)
+        : await createAllAreasBackup(areaMedia, setAreaProgress);
+      downloadBlob(result.blob, result.fileName);
+      setAreaDone({ fileName: result.fileName, size: result.blob.size, rows: result.size.rows, settings: result.size.settings, mediaIncluded: result.mediaIncluded, failed: result.failed });
+    } catch (error) {
+      setAreaError(errorText(error));
+    } finally {
+      setAreaBusy('');
+      setAreaProgress('');
+    }
+  };
 
   const runExport = async () => {
     setExporting(true);
@@ -165,6 +192,61 @@ export default function BackupPanel() {
           {exporting && <span className={styles.progress} role="status">{exportProgress}</span>}
           <button type="button" className={styles.saveButton} disabled={busy} onClick={() => void runExport()}>
             {exporting ? 'Exporting…' : 'Export backup'}
+          </button>
+        </div>
+      </section>
+
+      <section className={styles.form} aria-labelledby="backup-areas-heading">
+        <div>
+          <h3 id="backup-areas-heading" className={styles.cardTitle}>Back up one area</h3>
+          <p className={styles.cardText}>
+            Download just one part of the site: settings and the plugin list, pages and posts, the media library, or the data
+            of one plugin such as the shop, the page builder, chat or developers. Each area is its own small file, so you can
+            restore the shop from last week without touching your pages. The full backup above stays the one file that
+            holds everything. Credentials and passwords are never included, in any area.
+          </p>
+        </div>
+
+        <label className={styles.checkboxRow}>
+          <input type="checkbox" checked={areaMedia} disabled={busy} onChange={(event) => setAreaMedia(event.target.checked)} />
+          Add the media files to the media area (and to the all-areas file)
+        </label>
+        <span className={styles.help}>
+          An area file restores that area's rows and settings. Media files in it are a safe copy of the files themselves; to
+          have them uploaded again while restoring, use the full backup.
+        </span>
+
+        {areaError && <div className={styles.error} role="alert"><span>{areaError}</span></div>}
+        {areaDone && (
+          <div className={styles.success} role="status">
+            <span>
+              Downloaded <strong>{areaDone.fileName}</strong> ({formatBytes(areaDone.size)}): {areaDone.rows} rows and {areaDone.settings} settings
+              {areaDone.mediaIncluded ? `, with ${areaDone.mediaIncluded} media files` : ''}.
+            </span>
+          </div>
+        )}
+        {areaDone && areaDone.failed.length > 0 && (
+          <div className={styles.warning} role="alert">
+            <strong>{areaDone.failed.length} media file{areaDone.failed.length === 1 ? ' was' : 's were'} not included:</strong>
+            <ul>{areaDone.failed.map((line) => <li key={line}>{line}</li>)}</ul>
+          </div>
+        )}
+
+        <ul className={styles.tableCounts}>
+          {backupAreas.map((area) => (
+            <li key={area.id}>
+              <strong>{area.label}</strong> — {area.description}{' '}
+              <button type="button" className={styles.secondaryButton} disabled={busy} onClick={() => void runArea(area)}>
+                {areaBusy === area.id ? 'Exporting…' : 'Download'}
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div className={styles.actions}>
+          {areaBusy && <span className={styles.progress} role="status">{areaProgress}</span>}
+          <button type="button" className={styles.saveButton} disabled={busy} onClick={() => void runArea(null)}>
+            {areaBusy === 'all' ? 'Exporting…' : 'Download every area as separate files (one .zip)'}
           </button>
         </div>
       </section>

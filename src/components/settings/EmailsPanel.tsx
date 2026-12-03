@@ -261,6 +261,13 @@ export default function EmailsPanel() {
               {settings.logo_url && <button type="button" className={styles.secondaryButton} onClick={() => update('logo_url', '')}>Remove</button>}
             </span>
             <span className={styles.help}>Shown at the top of every email this site sends: account, shop and marketplace emails. It must be an https:// address, because the email is opened away from your site. PNG or JPG works in every mail app; SVG does not.</span>
+            {!siteSends && (
+              <span className={styles.help} role="note">
+                <strong>Not used yet:</strong> Supabase is sending the account emails (confirm, reset), and it ignores this logo and any custom layout.
+                Under “Who sends account emails”, choose “This site sends them” and fill in Settings → Integrations → Email, or use “Copy for Supabase” on an email.
+                Shop and marketplace emails already use the logo.
+              </span>
+            )}
           </label>
           <label>
             Logo width (pixels)
