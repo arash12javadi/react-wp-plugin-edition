@@ -7,6 +7,7 @@ import { HookSlot } from '../core/HookSlot';
 import { firePublicViewEnd, firePublicViewStart, registerShutdownHook } from '../lib/rwp-api/lifecycle';
 import SiteTemplate from './SiteTemplate';
 import FloatingLoginButton from './floatingLogin/FloatingLoginButton';
+import CookieBanner from './cookieConsent/CookieBanner';
 import { canAccessAdmin, type UserRole } from '../lib/roles';
 import type { AdminToolbarMode, SiteBranding } from '../lib/settings';
 import type { DynamicMenuLink } from '../lib/dynamicMenu';
@@ -113,6 +114,8 @@ export default function PublicLayout({
         <HookSlot name="after_footer" args={{ layout }} />
         {/* Settings → Floating Login. Renders nothing when switched off or for someone signed in. */}
         <FloatingLoginButton />
+        {/* Settings → Cookies & Privacy. The first-visit choice, and the button that reopens it. */}
+        <CookieBanner />
         <ThemePreviewBanner />
       </div>
     </ThemeChromeProvider>

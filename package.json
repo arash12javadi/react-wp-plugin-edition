@@ -25,6 +25,7 @@
     "wp:extract": "node scripts/wpParity/extract.mjs",
     "wp:build": "node scripts/wpParity/build.mjs",
     "ai:index": "node scripts/aiFactoryIndex.mjs",
+    "ai:knowledge": "node scripts/aiFactoryKnowledge.mjs",
     "chat:knowledge": "node --import ./tests/helpers/registerTs.mjs scripts/chatKnowledgePack.mjs",
     "wp:docs": "node scripts/wpParity/docs.mjs && node scripts/wpParity/pluginCheckData.mjs",
     "test": "node --import ./tests/helpers/registerTs.mjs --test \"tests/*.test.mjs\"",

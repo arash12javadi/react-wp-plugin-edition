@@ -363,6 +363,22 @@
   font-size: 12px;
 }
 
+.rwp-fl-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--rwp-fl-muted);
+  font-size: 13.5px;
+  cursor: pointer;
+}
+
+.rwp-fl-remember input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: currentColor;
+}
+
 .rwp-fl-field-error {
   color: var(--rwp-fl-error-fg);
   font-size: 12.5px;

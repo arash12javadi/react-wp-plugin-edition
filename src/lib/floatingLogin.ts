@@ -21,6 +21,8 @@ export interface FloatingLoginSettings {
   /** 'current' reloads the page the visitor is on; otherwise a site path or an http(s) address. */
   floating_login_redirect_url: string;
   floating_login_theme: FloatingLoginTheme;
+  /** Shows a "Keep me signed in" box on the Log in tab (left unticked each time). */
+  floating_login_remember_me: boolean;
 }
 
 export const defaultFloatingLoginSettings: FloatingLoginSettings = {
@@ -30,6 +32,7 @@ export const defaultFloatingLoginSettings: FloatingLoginSettings = {
   floating_login_allow_registration: true,
   floating_login_redirect_url: '/',
   floating_login_theme: 'dark',
+  floating_login_remember_me: true,
 };
 
 export const positionLabels: Record<FloatingLoginPosition, string> = {
@@ -97,6 +100,7 @@ export const normalizeFloatingLoginSettings = (values: Record<string, string | u
     // An empty value means "stay on this page", which is what 'current' already says.
     floating_login_redirect_url: !redirect ? 'current' : redirectProblem(redirect) ? defaults.floating_login_redirect_url : redirect,
     floating_login_theme: theme && theme in themeLabels ? theme : defaults.floating_login_theme,
+    floating_login_remember_me: toBoolean(values.floating_login_remember_me, defaults.floating_login_remember_me),
   };
 };
 

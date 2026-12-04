@@ -26,6 +26,8 @@ import {
   type SiteBranding, type SiteSettings as SiteSettingsValue, type ViewSiteTarget,
 } from './lib/settings';
 import { defaultAppSettings, injectTrackingScripts, loadAppSettings } from './lib/appSettings';
+import { whenConsented } from './lib/cookieConsent';
+import { loadCookieConsentSettings } from './lib/cookieConsentSettings';
 import { buildAdminNavigation, resolveAdminLocation } from './lib/adminNavigation';
 import { initThemePreview, loadTheme } from './lib/theme';
 import { applyThemeDocument } from './components/theme/ThemeLayoutRenderer';
@@ -662,7 +664,12 @@ export default function App() {
       // routing first — that put two round trips in front of the admin for nothing.
       let publicRouting = emptyRouting;
       if (!isAdminRoute && !path.startsWith('/builder/')) {
-        injectTrackingScripts(settings.seo);
+        // The tracking tags wait for the visitor's yes when Settings → Cookies & Privacy says so
+        // (server/seo.mjs then leaves them out of the HTML too). Not awaited: the banner's own read
+        // of the settings must not hold up the first render.
+        void loadCookieConsentSettings().then((consent) => {
+          whenConsented(consent.cookie_consent_enabled ? consent.cookie_consent_scripts_category : 'none', () => injectTrackingScripts(settings.seo));
+        });
         // Loaded before the first render so the saved layout does not flash in after the default one.
         initThemePreview();
         // Three reads that do not need each other: the theme row, the site templates and the routing

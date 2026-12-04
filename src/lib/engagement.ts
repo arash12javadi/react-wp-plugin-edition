@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { describeDbError, client } from './db';
 import { loginHref } from './account';
 import { profileNames } from './profiles';
+import { hasConsent } from './cookieConsent';
 import type { AppSettings } from './appSettings';
 
 /**
@@ -406,6 +407,12 @@ const visitorToken = () => {
     crypto.getRandomValues(bytes);
     return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   };
+  // Settings → Cookies & Privacy: without the visitor's yes to statistics the id is not stored, so
+  // a return visit is counted as a new one — the view still counts, it just cannot be linked.
+  if (!hasConsent('analytics')) {
+    memoryVisitor = memoryVisitor || make();
+    return memoryVisitor;
+  }
   try {
     let token = localStorage.getItem(visitorStorageKey) || '';
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) {

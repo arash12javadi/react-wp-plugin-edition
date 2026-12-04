@@ -61,7 +61,7 @@ const summarize = (block: ThemeBlock, menus: MenuOption[]): string => {
     case 'primary-menu': return menuName(s.menu_id);
     case 'menu': return [s.title, menuName(s.menu_id)].filter(Boolean).join(' · ');
     case 'custom-html': return clip([s.title, stripTags(String(s.html || ''))].filter(Boolean).join(' · ') || 'Empty');
-    case 'text': case 'copyright': return clip(String(s.text || '') || 'Empty');
+    case 'text': case 'copyright': case 'powered-by': return clip(String(s.text || '') || 'Empty');
     case 'widget-area': return s.source === 'footer' ? 'Footer widgets' : 'Sidebar widgets';
     case 'hero': return clip(String(s.heading || ''));
     case 'posts-feed': return clip(`${String(s.heading || 'Posts')} · ${String(s.columns)} column${Number(s.columns) === 1 ? '' : 's'}`);

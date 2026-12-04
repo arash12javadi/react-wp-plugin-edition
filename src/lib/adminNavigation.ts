@@ -83,6 +83,7 @@ const coreNavigation: AdminNavItem[] = [
       { id: 'integrations', label: 'Integrations', icon: '📡' },
       // The security engine, in the four parts an administrator actually thinks in.
       { id: 'security', label: 'Session & Security', icon: '🛟' },
+      { id: 'cookies', label: 'Cookies & Privacy', icon: '🍪' },
       { id: 'anti-bot', label: 'Anti-bot & Verification', icon: '🤖' },
       { id: 'performance', label: 'Rate limiting & Speed', icon: '⚡' },
       { id: 'indexing', label: 'SEO & Indexing', icon: '🗺️' },

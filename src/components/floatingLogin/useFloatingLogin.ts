@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import type { User } from '../../lib/db';
 import { client, tryGetClient } from '../../lib/db';
 import { rwp } from '../../lib/rwp';
+import { openGovernedSession } from '../../lib/session';
 import { fireUserLogin, fireUserRegister } from '../../lib/rwp-api/userEvents';
 import {
   accountNotice, loadAccountEmailSettings, registerThroughSite, requestResetThroughSite, supabaseRedirects,
@@ -152,10 +153,12 @@ export function useFloatingLogin({ preview = false, settings: draft }: UseFloati
     }
   };
 
-  const login = (email: string, password: string) => run(async () => {
+  const login = (email: string, password: string, remember = false) => run(async () => {
     const { data, error } = await client.auth.signInWithPassword({ email: email.trim(), password });
     if (error) throw error;
     if (!data.session) throw new Error('Supabase accepted the password but returned no session.');
+    // Same session cookie the /login page asks for; "remember" picks the longer lifetime.
+    await openGovernedSession(remember);
     rwp.actions.do('rwp_user_logged_in', data.session.user);
     fireUserLogin(data.session.user);
     finish('You are signed in.');

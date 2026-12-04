@@ -12,6 +12,7 @@ import WidgetRenderer from '../WidgetRenderer';
 import { client } from '../../lib/db';
 import { injectSnippet, useAppSettings } from '../../lib/appSettings';
 import { MenuLabel, resolveMenuLinks, useMenuViewer, type DynamicMenuLink, type ResolvedMenuLink } from '../../lib/dynamicMenu';
+import { PLATFORM_NAME, PLATFORM_URL } from '../../lib/platform';
 import { rwp } from '../../lib/rwp';
 import { brandParts, type SiteBranding } from '../../lib/settings';
 import {
@@ -373,6 +374,15 @@ export function ChromeBlock({ block, area, renderWidgetArea }: ChromeBlockProps)
     case 'custom-html': return <Titled area={area} title={text(settings.title)}><ContentRenderer html={text(settings.html)} applyContentFilters={false} /></Titled>;
     case 'text': return <p className="rwpt-text">{fill(settings.text)}</p>;
     case 'copyright': return <span className="rwpt-copyright">{fill(settings.text)}</span>;
+    case 'powered-by': {
+      // The brand name is the link text on purpose: a plain "React-WP" anchor is an honest credit, not a keyword-stuffed one.
+      const [before, ...rest] = fill(settings.text).split('{react_wp}');
+      const after = rest.join(PLATFORM_NAME);
+      const name = settings.show_link === false
+        ? PLATFORM_NAME
+        : <a href={PLATFORM_URL} target="_blank" rel="noopener">{PLATFORM_NAME}</a>;
+      return <p className="rwpt-text rwpt-attribution">{before}{rest.length ? name : null}{after}</p>;
+    }
     case 'area-code': return <ContentRenderer html={areaCode(theme, area)} applyContentFilters={false} />;
     case 'widget-area': {
       const source = settings.source === 'footer' ? 'footer' : 'sidebar';

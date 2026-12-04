@@ -29,6 +29,9 @@ export const securityOptionNames = [
   'cache_enabled', 'cache_ttl_seconds', 'cache_stale_while_revalidate_seconds', 'cache_static_max_age_seconds',
   'cache_auto_purge_on_save', 'cache_enable_compression',
   'robots_txt_content', 'sitemap_enabled',
+  // Settings → Cookies & Privacy: the four the server acts on (the banner's wording is read by the browser).
+  'cookie_consent_enabled', 'cookie_consent_days', 'cookie_consent_version', 'cookie_consent_categories',
+  'cookie_consent_scripts_category',
   // Not ours, but the sitemap and robots.txt need them and this is already the one fetch.
   'site_title', 'home_page_id',
 ];
@@ -61,12 +64,20 @@ export const defaultSecuritySettings = {
   cache_enable_compression: true,
   robots_txt_content: '',
   sitemap_enabled: true,
+  // On by default, like the banner itself. The version is the "ask everyone again" counter.
+  cookie_consent_enabled: true,
+  cookie_consent_days: 180,
+  cookie_consent_version: 1,
+  cookie_consent_categories: ['preferences', 'analytics'],
+  cookie_consent_scripts_category: 'analytics',
   site_title: '',
   home_page_id: '',
 };
 
 const providers = new Set(['none', 'turnstile', 'recaptcha']);
 const sameSiteValues = new Set(['Lax', 'Strict', 'None']);
+export const consentCategories = ['preferences', 'analytics', 'marketing'];
+const scriptsCategories = new Set([...consentCategories, 'none']);
 export const antiBotForms = ['login', 'register', 'lost_password', 'comment', 'contact'];
 
 const toNumber = (value, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) => {
@@ -126,6 +137,16 @@ export function normalizeSecuritySettings(values = {}) {
     cache_enable_compression: toBoolean(values.cache_enable_compression, defaultSecuritySettings.cache_enable_compression),
     robots_txt_content: String(values.robots_txt_content || ''),
     sitemap_enabled: toBoolean(values.sitemap_enabled, defaultSecuritySettings.sitemap_enabled),
+    cookie_consent_enabled: toSwitch(values.cookie_consent_enabled, defaultSecuritySettings.cookie_consent_enabled),
+    cookie_consent_days: toNumber(values.cookie_consent_days, defaultSecuritySettings.cookie_consent_days, { min: 1, max: 395 }),
+    cookie_consent_version: toNumber(values.cookie_consent_version, defaultSecuritySettings.cookie_consent_version, { min: 1, max: 999_999_999 }),
+    cookie_consent_categories: String(values.cookie_consent_categories ?? defaultSecuritySettings.cookie_consent_categories.join(','))
+      .split(',')
+      .map((name) => name.trim().toLowerCase())
+      .filter((name, index, all) => consentCategories.includes(name) && all.indexOf(name) === index),
+    cookie_consent_scripts_category: scriptsCategories.has(String(values.cookie_consent_scripts_category || '').trim())
+      ? String(values.cookie_consent_scripts_category).trim()
+      : defaultSecuritySettings.cookie_consent_scripts_category,
     site_title: String(values.site_title || ''),
     home_page_id: String(values.home_page_id || ''),
   };

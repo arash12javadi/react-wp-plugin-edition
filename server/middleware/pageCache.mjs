@@ -9,7 +9,8 @@
  *
  * What is never cached, and why each one matters:
  *   * anything but GET;
- *   * a request carrying an Authorization header or a cookie — a signed-in visitor sees the admin
+ *   * a request carrying an Authorization header or a cookie (except rwp_consent, the visitor's cookie
+ *     choice, which does not change the page) — a signed-in visitor sees the admin
  *     toolbar and their own drafts, and serving one person's page to another is the classic way a
  *     page cache becomes a data leak;
  *   * /admin, /builder/* and ?preview=1, which are editor surfaces by definition;
@@ -28,6 +29,7 @@
  */
 import { createHash } from 'node:crypto';
 import { compressSync } from './compression.mjs';
+import { hasPersonalCookie } from '../../src/lib/consentCookie.js';
 
 const MAX_ENTRIES = 500;
 const MAX_ENTRY_BYTES = 2 * 1024 * 1024;
@@ -53,7 +55,9 @@ export function pageCacheKey(request, url, settings, site = null) {
   if (site?.fixed && site.requestHost !== site.host) return { cacheable: false, reason: 'host' };
   if (request.method !== 'GET') return { cacheable: false, reason: 'method' };
   if (request.headers.authorization) return { cacheable: false, reason: 'authenticated' };
-  if (request.headers.cookie) return { cacheable: false, reason: 'cookie' };
+  // Any cookie but the visitor's cookie choice: a session must never be answered from a shared cache,
+  // yet someone whose only cookie is rwp_consent sees the same page as everyone else.
+  if (hasPersonalCookie(request.headers.cookie)) return { cacheable: false, reason: 'cookie' };
 
   const pathname = url.pathname.replace(/\/+$/, '') || '/';
   if (pathname === '/admin' || pathname.startsWith('/admin/')) return { cacheable: false, reason: 'admin' };

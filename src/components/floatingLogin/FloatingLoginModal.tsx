@@ -67,6 +67,7 @@ export default function FloatingLoginModal({ controller, inline = false }: Float
   const [phase, setPhase] = useState<Phase>(inline || isOpen ? 'open' : 'closed');
   const [fields, setFields] = useState<Record<FieldName, string>>({ displayName: '', email: '', password: '', confirm: '' });
   const [showProblems, setShowProblems] = useState(false);
+  const [remember, setRemember] = useState(false);
 
   // Stays mounted while the closing animation plays.
   useEffect(() => {
@@ -139,7 +140,7 @@ export default function FloatingLoginModal({ controller, inline = false }: Float
       document.getElementById(`${uid}-${invalid}`)?.focus();
       return;
     }
-    if (activeTab === 'login') void login(email, fields.password);
+    if (activeTab === 'login') void login(email, fields.password, settings.floating_login_remember_me && remember);
     else if (activeTab === 'register') void register(fields.displayName, email, fields.password);
     else void forgotPassword(email);
   };
@@ -264,6 +265,13 @@ export default function FloatingLoginModal({ controller, inline = false }: Float
         {activeTab === 'login' && field('password', 'Password', 'password', 'current-password')}
         {activeTab === 'register' && field('password', 'Password', 'password', 'new-password', `At least ${minPasswordLength} characters.`)}
         {activeTab === 'register' && field('confirm', 'Confirm password', 'password', 'new-password')}
+
+        {activeTab === 'login' && settings.floating_login_remember_me && (
+          <label className="rwp-fl-remember">
+            <input type="checkbox" checked={remember} disabled={loading} onChange={(event) => setRemember(event.target.checked)} />
+            Keep me signed in
+          </label>
+        )}
 
         <button type="submit" className="rwp-fl-submit" disabled={loading} aria-busy={loading || undefined}>
           {loading && <span className="rwp-fl-spinner rwp-fl-spinner--small" aria-hidden="true" />}

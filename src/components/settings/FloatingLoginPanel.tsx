@@ -130,6 +130,14 @@ export default function FloatingLoginPanel() {
               onChange={(event) => set('floating_login_allow_registration', event.target.checked)} />
             Show the Register tab
           </label>
+          <label className={settingsStyles.checkboxRow}>
+            <input type="checkbox" checked={form.floating_login_remember_me}
+              onChange={(event) => set('floating_login_remember_me', event.target.checked)} />
+            Show a &ldquo;Keep me signed in&rdquo; box on the Log in tab
+          </label>
+          <span className={settingsStyles.help}>
+            Visitors who tick it stay signed in for the &ldquo;Remember me&rdquo; session length set in Settings &rarr; Security.
+          </span>
           {form.floating_login_allow_registration && !store.siteAllowsRegistration && (
             <div className={settingsStyles.warning} role="status">
               Settings → Accounts does not let anyone register, so the Register tab stays hidden.{' '}

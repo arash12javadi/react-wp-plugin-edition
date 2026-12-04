@@ -1,6 +1,7 @@
 import { applyFilters, doAction } from '../core/hooks';
 import { describeDbError, client, updateOption } from './db';
 import { coreTranslations } from './locales';
+import { hasConsent } from './cookieConsent';
 
 /**
  * Site-wide language, text direction and fonts.
@@ -316,6 +317,10 @@ const readStored = (surface: I18nSurface): string => {
 };
 
 const writeStored = (surface: I18nSurface, code: string) => {
+  // A visitor's remembered language is a preference cookie-equivalent (Settings → Cookies & Privacy):
+  // until they allow it the choice lasts for this visit only. The admin's own language is part of
+  // being signed in, so it is not asked about.
+  if (surface !== 'admin' && !hasConsent('preferences')) return;
   try {
     localStorage.setItem(storageKey(surface), code);
   } catch {

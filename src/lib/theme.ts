@@ -32,7 +32,7 @@ export const themeAreaLabels: Record<ThemeAreaId, string> = {
 
 export type ThemeBlockType =
   | 'site-logo' | 'primary-menu' | 'search' | 'header-actions' | 'social-icons' | 'custom-html' | 'text' | 'area-code'
-  | 'widget-area' | 'copyright' | 'menu' | 'recent-posts' | 'categories' | 'login'
+  | 'widget-area' | 'copyright' | 'powered-by' | 'menu' | 'recent-posts' | 'categories' | 'login'
   | 'comments-list' | 'comment-form' | 'comments-pagination' | 'discussion-rules'
   | 'hero' | 'posts-feed' | 'posts-pagination';
 
@@ -165,6 +165,15 @@ export const blockDefinitions: BlockDefinition[] = [
     description: 'Defaults to © year and the site title.',
     defaults: { text: '© {year} {site_title}' },
     fields: [{ key: 'text', label: 'Text', kind: 'text', help: placeholderHelp }],
+  },
+  {
+    type: 'powered-by', label: 'Powered by React-WP', icon: '⚡', areas: ['footer'], unique: true,
+    description: 'A credit line that links to react-wp.com, the platform this site is built on.',
+    defaults: { text: 'Powered by {react_wp}', show_link: true },
+    fields: [
+      { key: 'text', label: 'Text', kind: 'text', help: 'Write {react_wp} where the name should go. It becomes a link to react-wp.com.' },
+      { key: 'show_link', label: 'Link to react-wp.com', kind: 'checkbox', help: 'Untick to show the name as plain text. Remove the block to hide the credit completely.' },
+    ],
   },
   {
     type: 'menu', label: 'Menu links', icon: '📋', areas: ['footer', 'sidebar'],
@@ -365,7 +374,7 @@ export const defaultAreaLayout = (area: ThemeAreaId): AnyAreaLayout => {
           { id: 'col-1', blocks: [block('default-footer-widgets', 'widget-area', { source: 'footer' })] },
           { id: 'bottom', blocks: [
             block('default-copyright', 'copyright'),
-            block('default-powered-by', 'text', { text: 'Powered by React-WP & Supabase' }),
+            block('default-powered-by', 'powered-by'),
           ] },
         ],
         options: { columns: 1 },

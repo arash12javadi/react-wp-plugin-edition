@@ -6,6 +6,9 @@
 import { sanitizeTrackingHtml } from '../src/lib/scriptSanitizer.js';
 import { preloaderScriptTag } from '../src/lib/preloader.js';
 
+// Kept in step with src/lib/platform.ts (a .ts file the server does not import).
+const PLATFORM_NAME = 'React-WP';
+
 const escapeHtml = (value) => String(value ?? '')
   .replace(/&/g, '&amp;')
   .replace(/</g, '&lt;')
@@ -32,7 +35,7 @@ const get = async (baseUrl, key, path) => {
 };
 
 const optionsMap = async (baseUrl, key) => {
-  const rows = await get(baseUrl, key, 'options?select=option_name,option_value&option_name=in.(site_title,site_tagline,site_description,site_icon,home_page_id,rwp_app_settings,rwp_preloader)');
+  const rows = await get(baseUrl, key, 'options?select=option_name,option_value&option_name=in.(site_title,site_tagline,site_description,site_icon,home_page_id,rwp_app_settings,rwp_preloader,cookie_consent_enabled,cookie_consent_scripts_category)');
   return (rows || []).reduce((result, row) => {
     result[row.option_name] = row.option_value;
     return result;
@@ -87,11 +90,16 @@ export async function renderDocumentInjections(pathname, origin, config) {
     ]);
     const app = readAppSettings(options.rwp_app_settings);
     const seoTags = await renderSeoTags(pathname, origin, config, options, app);
-    const headScripts = sanitizeTrackingHtml(app.seo?.header_script || '').html;
-    const bodyScripts = sanitizeTrackingHtml(app.seo?.body_script || '').html;
+    // Settings → Cookies & Privacy: when the banner is on and the tags wait for a yes, they are left out
+    // of the HTML and no marker is written, so the browser injects them once the visitor allows them
+    // (App.tsx). Written here they would run before anyone had been asked.
+    const gated = !/^(false|0|off|no)$/i.test(String(options.cookie_consent_enabled ?? 'true').trim())
+      && ['preferences', 'analytics', 'marketing'].includes(String(options.cookie_consent_scripts_category ?? 'analytics').trim());
+    const headScripts = gated ? '' : sanitizeTrackingHtml(app.seo?.header_script || '').html;
+    const bodyScripts = gated ? '' : sanitizeTrackingHtml(app.seo?.body_script || '').html;
     return {
       // Settings → Loading Screen: read by the overlay script in index.html before the first paint.
-      head: [seoTags, '<meta name="rwp-scripts" content="server">', preloaderScriptTag(options.rwp_preloader), headScripts].filter(Boolean).join('\n    '),
+      head: [seoTags, gated ? '' : '<meta name="rwp-scripts" content="server">', preloaderScriptTag(options.rwp_preloader), headScripts].filter(Boolean).join('\n    '),
       bodyStart: bodyScripts,
       ...renderTheme(theme),
     };
@@ -157,6 +165,8 @@ async function renderSeoTags(pathname, origin, config, options, app) {
 
     const tags = [
       `<title>${escapeHtml(title)}</title>`,
+      // Names the software, as WordPress does: a plain, true statement that search engines and site-survey tools read.
+      `<meta name="generator" content="${escapeHtml(PLATFORM_NAME)}">`,
       description && `<meta name="description" content="${escapeHtml(description)}">`,
       keywords && `<meta name="keywords" content="${escapeHtml(keywords)}">`,
       page?.noindex && '<meta name="robots" content="noindex, nofollow">',

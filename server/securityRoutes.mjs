@@ -7,6 +7,7 @@
  *   POST /api/security/session         issues the governed session cookie
  *   GET  /api/security/session         how much of the configured session lifetime is left
  *   POST /api/security/session/end     clears it
+ *   POST /api/security/consent         { preferences?, analytics?, marketing? } records the visitor's cookie choice
  *
  * manage_options:
  *   GET  /api/security/status          settings, cache and limiter statistics, secret set / not set
@@ -29,6 +30,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { resolveConnectionString, withClient } from './db.mjs';
 import { sessionSecretFrom } from '../src/lib/envNames.js';
+import { cleanChoice, consentSetCookie, encodeConsent } from '../src/lib/consentCookie.js';
 import { sealIfConfigured } from './deploy/secretBox.mjs';
 import {
   antiBotSecret, refreshSecuritySettings, securitySettings, securityStatus,
@@ -169,6 +171,33 @@ function publicConfigResponse() {
       session_max_age_hours: settings.session_max_age_hours,
       session_remember_me_days: settings.session_remember_me_days,
     },
+  };
+}
+
+/**
+ * POST /api/security/consent { preferences?, analytics?, marketing? }
+ *
+ * Sets the rwp_consent cookie from the server. The browser could write it itself, and does where no
+ * server answers, but a cookie set by a response header keeps its full lifetime in Safari, which cuts
+ * a script-written one to seven days. A group this site does not offer is recorded as refused whatever
+ * the request says, and the cookie carries the administrator's current policy version, so raising it
+ * in Settings → Cookies & Privacy asks everyone again. The cookie is a preference: nothing in it
+ * identifies anyone, and nothing here is logged or stored.
+ */
+function recordConsent(request, body) {
+  const settings = securitySettings();
+  if (!settings.cookie_consent_enabled) {
+    return { status: 409, body: { error: 'The cookie banner is switched off on this site, so no choice is recorded.' } };
+  }
+  const choice = cleanChoice(body, settings.cookie_consent_categories);
+  const value = encodeConsent({ version: settings.cookie_consent_version, choice });
+  return {
+    status: 200,
+    headers: {
+      'Set-Cookie': consentSetCookie(value, settings.cookie_consent_days, { secure: isSecureRequest(request) }),
+      'Cache-Control': 'no-store',
+    },
+    body: { choice, version: settings.cookie_consent_version, remembered_days: settings.cookie_consent_days },
   };
 }
 
@@ -362,6 +391,10 @@ export async function handleSecurityRequest({ method, pathname, headers, body, c
     if (pathname === '/api/security/session/end') {
       if (method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } };
       return { status: 200, headers: { 'Set-Cookie': clearedCookie(), 'Cache-Control': 'no-store' }, body: { success: true } };
+    }
+    if (pathname === '/api/security/consent') {
+      if (method !== 'POST') return { status: 405, body: { error: 'Method not allowed' } };
+      return recordConsent(request, body);
     }
     if (pathname === '/api/security/status') {
       if (method !== 'GET') return { status: 405, body: { error: 'Method not allowed' } };

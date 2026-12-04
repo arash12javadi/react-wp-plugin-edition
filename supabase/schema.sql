@@ -2091,7 +2091,8 @@ insert into public.options (option_name, option_value) values
   ('floating_login_button_text', 'Login / Register'),
   ('floating_login_allow_registration', 'true'),
   ('floating_login_redirect_url', '/'),
-  ('floating_login_theme', 'dark')
+  ('floating_login_theme', 'dark'),
+  ('floating_login_remember_me', 'true')
 on conflict (option_name) do nothing;
 
 -- The site's language, for column defaults below. Falls back to 'en' when the option is missing
@@ -3373,7 +3374,14 @@ insert into public.options (option_name, option_value) values
   ('cache_auto_purge_on_save', 'true'),
   ('cache_enable_compression', 'true'),
   ('robots_txt_content', ''),
-  ('sitemap_enabled', 'true')
+  ('sitemap_enabled', 'true'),
+  -- Settings → Cookies & Privacy. Added later; a missing row reads as the same default in the app and
+  -- in server.mjs. Only the ones server.mjs acts on are seeded: the banner's wording has defaults in code.
+  ('cookie_consent_enabled', 'true'),
+  ('cookie_consent_days', '180'),
+  ('cookie_consent_version', '1'),
+  ('cookie_consent_categories', 'preferences,analytics'),
+  ('cookie_consent_scripts_category', 'analytics')
 on conflict (option_name) do nothing;
 
 create table if not exists public.rwp_security_secrets (
