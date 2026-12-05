@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import styles from './FirstRunSetup.module.css';
 
 /**
  * First-Run Setup: the first screen of a site launched with `[react_wp_auto_installer]`.
  *
- * Vercel already gave this site its database (the Supabase Marketplace integration), so the only questions
- * are the site title and the administrator's password. The administrator's email comes from the signed
- * setup link react-wp.com made (`?rwp_claim=…`, checked by `POST /api/first-run`, `src/server/firstRun.ts`).
+ * Vercel already gave this site its database (the Supabase Marketplace integration). The setup link react-wp.com
+ * made carries everything else: the administrator's email and the site title in the signed claim
+ * (`?rwp_claim=…`, checked by `POST /api/first-run`, `src/server/firstRun.ts`), and the administrator's password in
+ * the # fragment (`#rwp_pw=…`: a fragment is never sent to any server, so the password only ever goes to this site).
+ * With all three the site sets itself up the moment the link opens and shows the sign-in details at the end.
+ * Without a password in the link (a reload that lost it, or a failed attempt) the form asks for it.
  *
- * The claim is moved out of the address bar into `sessionStorage` on arrival, so it is not left in the
- * history or sent onwards as a referrer. Without one the screen says where to get it, and nothing else.
+ * The claim and the password are moved out of the address bar into `sessionStorage` on arrival, so they are not
+ * left in the history or sent onwards as a referrer. Without a claim the screen says where to get one.
  *
  * The last screen shows, once, everything the owner needs to keep: the sign-in, the database and Supabase
  * details (never the database password), and the keys this site generated for Vercel. The server keeps no
@@ -17,6 +20,7 @@ import styles from './FirstRunSetup.module.css';
  */
 
 const CLAIM_KEY = 'rwp_first_run_claim';
+const PASSWORD_KEY = 'rwp_first_run_pw';
 const MIN_PASSWORD = 12;
 
 interface Result {
@@ -47,12 +51,31 @@ function takeClaim(): string {
   }
 }
 
-/** The email the claim names, for display only — the server verifies the signature. */
-function claimEmail(claim: string): string {
+/** The password from the link's # fragment (moved to this tab's storage), or the one kept from an earlier load. */
+function takePassword(): string {
+  try {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const fromUrl = hash.get('rwp_pw') || '';
+    if (fromUrl) {
+      window.sessionStorage.setItem(PASSWORD_KEY, fromUrl);
+      hash.delete('rwp_pw');
+      const rest = hash.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}${rest ? `#${rest}` : ''}`);
+      return fromUrl;
+    }
+    return window.sessionStorage.getItem(PASSWORD_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+/** A field of the claim (`email`, `title`), for display only — the server verifies the signature. */
+function claimField(claim: string, name: 'email' | 'title'): string {
   try {
     const body = claim.slice(0, claim.lastIndexOf('.')).replace(/-/g, '+').replace(/_/g, '/');
-    const json = JSON.parse(window.atob(body + '='.repeat((4 - (body.length % 4)) % 4)));
-    return typeof json?.email === 'string' ? json.email : '';
+    const bytes = Uint8Array.from(window.atob(body + '='.repeat((4 - (body.length % 4)) % 4)), (char) => char.charCodeAt(0));
+    const json = JSON.parse(new TextDecoder().decode(bytes));
+    return typeof json?.[name] === 'string' ? json[name] : '';
   } catch {
     return '';
   }
@@ -220,33 +243,35 @@ function Finished({ result, password }: { result: Result; password: string }) {
 
 export default function FirstRunSetup() {
   const [claim] = useState(takeClaim);
-  const email = useMemo(() => claimEmail(claim), [claim]);
-  const [siteTitle, setSiteTitle] = useState('');
-  const [password, setPassword] = useState('');
+  const email = useMemo(() => claimField(claim, 'email'), [claim]);
+  const [siteTitle, setSiteTitle] = useState(() => claimField(claim, 'title'));
+  const [password, setPassword] = useState(takePassword);
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<Result | null>(null);
+  const [usedPassword, setUsedPassword] = useState('');
+  const started = useRef(false);
+  const fromLink = useRef(password);
 
   useEffect(() => {
     document.title = 'Set up your site';
   }, []);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
+  const run = async (title: string, chosen: string) => {
     setError('');
-    if (password.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters for the password.`);
-    if (password !== confirm) return setError('The two passwords are not the same.');
     setBusy(true);
     try {
       const response = await fetch('/api/first-run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ claim, siteTitle: siteTitle.trim(), password }),
+        body: JSON.stringify({ claim, siteTitle: title.trim(), password: chosen }),
       });
       const payload = await response.json().catch(() => null) as (Result & { error?: string }) | null;
       if (!response.ok || !payload) throw new Error(payload?.error || `Setup failed (HTTP ${response.status}).`);
       window.sessionStorage.removeItem(CLAIM_KEY);
+      window.sessionStorage.removeItem(PASSWORD_KEY);
+      setUsedPassword(chosen);
       setResult(payload);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Setup failed. Try again.');
@@ -255,11 +280,34 @@ export default function FirstRunSetup() {
     }
   };
 
+  // The link carried the title and the password: nothing to ask, set the site up now (once).
+  useEffect(() => {
+    if (started.current || !claim || !siteTitle.trim() || password.length < MIN_PASSWORD) return;
+    started.current = true;
+    void run(siteTitle, password);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setError('');
+    if (password.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters for the password.`);
+    if (password !== fromLink.current && password !== confirm) return setError('The two passwords are not the same.');
+    await run(siteTitle, password);
+  };
+
+  const autoRunning = busy && !error && started.current;
+
   return (
     <main className={styles.page}>
       <div className={styles.card}>
         {result ? (
-          <Finished result={result} password={password} />
+          <Finished result={result} password={usedPassword} />
+        ) : autoRunning ? (
+          <>
+            <h1 className={styles.title}>Setting up your site…</h1>
+            <p className={styles.lead} role="status">Creating the database tables and your administrator account. This can take a minute. Keep this page open.</p>
+          </>
         ) : !claim ? (
           <>
             <h1 className={styles.title}>This site is waiting for its owner</h1>
@@ -272,7 +320,7 @@ export default function FirstRunSetup() {
         ) : (
           <form onSubmit={submit} noValidate>
             <h1 className={styles.title}>Set up your site</h1>
-            <p className={styles.lead}>Your database is connected. Choose a title and a password for your administrator account.</p>
+            <p className={styles.lead}>Your database is connected. {error ? 'The automatic setup did not finish: check the message below and try again, or change the password.' : 'Choose a title and a password for your administrator account.'}</p>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="rwp-first-run-title">Site title</label>
               <input id="rwp-first-run-title" className={styles.input} required maxLength={120} value={siteTitle} onChange={(event) => setSiteTitle(event.target.value)} autoFocus />
@@ -289,7 +337,7 @@ export default function FirstRunSetup() {
             </div>
             <div className={styles.field}>
               <label className={styles.label} htmlFor="rwp-first-run-confirm">Repeat the password</label>
-              <input id="rwp-first-run-confirm" className={styles.input} type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} />
+              <input id="rwp-first-run-confirm" className={styles.input} type="password" autoComplete="new-password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder={password ? 'Leave empty to keep the password above' : ''} />
             </div>
             <button type="submit" className={styles.button} disabled={busy || !siteTitle.trim() || !password}>
               {busy ? 'Setting up your site… (this can take a minute)' : 'Create my site'}

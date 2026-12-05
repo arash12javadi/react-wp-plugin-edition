@@ -43,7 +43,9 @@ export const PAGE_BUILDER_EMAIL_CONFIG_KEY = 'page_builder_email_config';
 export const DEVELOPERS_EMAIL_CONFIG_KEY = 'developers_email_config';
 
 export const PLUGIN_INTEGRATION_KEYS = Object.freeze({
-  'rwp-saas-installer': Object.freeze([SAAS_INSTALLER_CONFIG_KEY, GITHUB_CONFIG_KEY, DEPLOY_CONFIG_KEY]),
+  // EMAIL_CONFIG_KEY (20261205): the one-click launch emails the new site's sign-in details from this platform's own
+  // Settings → Integrations → Email, read only through core `resolveMailConfig` server-side (plugins/rwp-saas-installer/autoInstaller.mjs).
+  'rwp-saas-installer': Object.freeze([SAAS_INSTALLER_CONFIG_KEY, GITHUB_CONFIG_KEY, DEPLOY_CONFIG_KEY, EMAIL_CONFIG_KEY]),
   // Own email row first, then the site's: the plugin's address wins, the site's is the fallback.
   'rwp-shop': Object.freeze([SHOP_EMAIL_CONFIG_KEY, EMAIL_CONFIG_KEY, SHOP_PAYMENTS_CONFIG_KEY]),
   'rwp-page-builder': Object.freeze([PAGE_BUILDER_EMAIL_CONFIG_KEY, EMAIL_CONFIG_KEY]),

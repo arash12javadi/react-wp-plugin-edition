@@ -17,6 +17,7 @@
  */
 import { Client } from 'pg';
 import { databaseUrlFrom, dbTypeNameFrom } from '../src/lib/envNames.js';
+import { pgConnectionString } from './pgConnection.mjs';
 
 /** Substituted into a connection string copied from the Supabase dashboard, which ships placeholders. */
 const fillPassword = (value, password) => value
@@ -125,7 +126,7 @@ const IDLE_IN_TRANSACTION_MS = 30000;
  */
 export async function withClient(connectionString, work, { transaction = false, lockTimeoutMs = 0, idleSessionTimeoutMs = 0 } = {}) {
   const client = new Client({
-    connectionString,
+    connectionString: pgConnectionString(connectionString),
     ssl: { rejectUnauthorized: false },
     connectionTimeoutMillis: 15000,
     // DDL over a slow link plus shop_calculate's large body: the default of no timeout would

@@ -203,16 +203,62 @@ export async function checkInstallOnServer(): Promise<boolean | null> {
  * Asks the server whether this is a site launched with `[react_wp_auto_installer]` whose database has not
  * been set up yet (`GET /api/first-run/status`, `src/server/firstRun.ts`). Asked only after the database
  * read failed, so an installed site never pays for it. Anything but a clear `needed: true` is "no": a
- * server without the route (`server.mjs`) answers 404.
+ * server without the route (`server.mjs`) answers 404. `error` is the server's reason when it could not check
+ * (no connection string, or the connection failed), for the recovery screen.
  */
-export async function checkFirstRunOnServer(): Promise<boolean> {
+export async function checkFirstRunOnServer(): Promise<{ needed: boolean; error: string }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), INSTALL_CHECK_TIMEOUT_MS * 3);
   try {
     const response = await fetch('/api/first-run/status', { headers: { Accept: 'application/json' }, cache: 'no-store', signal: controller.signal });
+    if (!response.ok) return { needed: false, error: '' };
+    const payload = (await response.json().catch(() => null)) as { needed?: unknown; error?: unknown } | null;
+    // Why the server could not tell (no connection string, a refused connection): shown on the recovery screen.
+    const error = typeof payload?.error === 'string' ? payload.error.slice(0, 500) : '';
+    return { needed: payload?.needed === true, error };
+  } catch {
+    return { needed: false, error: '' };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Where First-Run Setup keeps the setup link it was opened with (src/components/FirstRunSetup.tsx). */
+const FIRST_RUN_CLAIM_KEY = 'rwp_first_run_claim';
+
+/** True when this tab was opened with a one-click setup link, or has kept one. */
+const hasSetupLink = (): boolean => {
+  try {
+    return new URL(window.location.href).searchParams.has('rwp_claim') || Boolean(window.sessionStorage.getItem(FIRST_RUN_CLAIM_KEY));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * A page built before the host gave the site its database variables (Vercel's Supabase integration attaches
+ * them to the project, and only a build that starts afterwards sees them) carries no database configuration,
+ * although the server running beside it has one. Asks the server for the public half (`GET /api/runtime-config`:
+ * the project address and the publishable key) and adopts it, so such a site boots instead of opening the Setup
+ * Wizard. True when the page is configured afterwards.
+ */
+export async function adoptServerConfig(): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), INSTALL_CHECK_TIMEOUT_MS);
+  try {
+    const response = await fetch('/api/runtime-config', { headers: { Accept: 'application/json' }, cache: 'no-store', signal: controller.signal });
     if (!response.ok) return false;
-    const payload = (await response.json().catch(() => null)) as { needed?: unknown } | null;
-    return payload?.needed === true;
+    const served = (await response.json().catch(() => null)) as { supabaseUrl?: unknown; supabasePublishableKey?: unknown } | null;
+    if (typeof served?.supabaseUrl !== 'string' || typeof served.supabasePublishableKey !== 'string' || !served.supabaseUrl || !served.supabasePublishableKey) return false;
+    const page = window as Window & { __REACT_WP_CONFIG__?: Record<string, unknown> | null };
+    page.__REACT_WP_CONFIG__ = {
+      ...(page.__REACT_WP_CONFIG__ ?? {}),
+      dbType: 'supabase',
+      supabaseUrl: served.supabaseUrl,
+      supabasePublishableKey: served.supabasePublishableKey,
+    };
+    resetClient();
+    return isConfigured(resolveRuntimeConfig());
   } catch {
     return false;
   } finally {
@@ -231,8 +277,12 @@ export async function checkFirstRunOnServer(): Promise<boolean> {
  *    is being rejected, and only then reported.
  */
 export async function bootDatabase(): Promise<BootResult> {
-  const config = resolveRuntimeConfig();
-  const configured = isConfigured(config);
+  let config = resolveRuntimeConfig();
+  let configured = isConfigured(config);
+  if (!configured && await adoptServerConfig()) {
+    config = resolveRuntimeConfig();
+    configured = isConfigured(config);
+  }
   const base: BootResult = {
     client: null,
     freshInstall: false,
@@ -243,6 +293,17 @@ export async function bootDatabase(): Promise<BootResult> {
   };
 
   if (!configured) {
+    // Opened with a one-click setup link, yet neither this page nor the server has a database: the Setup Wizard
+    // would ask for credentials the launch already chose, so say what is missing instead.
+    if (hasSetupLink()) {
+      return {
+        ...base,
+        failure: {
+          problem: 'connection',
+          message: 'This deployment has no database connection yet. In Vercel open the project, then Deployments, and redeploy the latest one so it picks up the Supabase variables. Then open your setup link again.',
+        },
+      };
+    }
     if (await checkInstallOnServer() === true) {
       return {
         ...base,
@@ -259,15 +320,18 @@ export async function bootDatabase(): Promise<BootResult> {
   if (first.ok) return { ...base, client: tryGetClient() };
 
   // A configured page over an *empty* database is a one-click site on its first visit, not a broken one.
-  if (await checkFirstRunOnServer()) return { ...base, firstRun: true };
+  const firstRun = await checkFirstRunOnServer();
+  if (firstRun.needed) return { ...base, firstRun: true };
+  // A table missing on a site whose server cannot reach its database: the server's reason is the useful half.
+  const detail = firstRun.error ? `${first.error} — Server check: ${firstRun.error}` : first.error;
 
   if (isTransientDatabaseError(first.error)) {
-    return { ...base, failure: { problem: 'reloading', message: first.error } };
+    return { ...base, failure: { problem: 'reloading', message: detail } };
   }
 
   const clearedSession = looksLikeAuthFailure(first.error) ? clearStoredSession() : [];
   if (!clearedSession.length) {
-    return { ...base, failure: { problem: looksLikeAuthFailure(first.error) ? 'auth' : 'connection', message: first.error } };
+    return { ...base, failure: { problem: looksLikeAuthFailure(first.error) ? 'auth' : 'connection', message: detail } };
   }
 
   // A fresh client, so the retry reads the storage that was just emptied instead of the session the

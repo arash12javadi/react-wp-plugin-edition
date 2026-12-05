@@ -148,16 +148,16 @@ const opened = (prefix, token, publicKey) => {
  * The launch ticket the platform gives the visitor's browser when they press Launch.
  * @param {{ email?: string, projectName?: string, now?: number, privateKey?: string }} [options]
  */
-export function signLaunchTicket({ email, projectName, now = Date.now(), privateKey } = {}) {
+export function signLaunchTicket({ email, projectName, title = '', now = Date.now(), privateKey } = {}) {
   if (!isEmail(str(email))) throw new Error('A launch needs a confirmed email address.');
-  return signed(TICKET_PREFIX, { v: 1, email: str(email).toLowerCase(), project: str(projectName), exp: now + TICKET_TTL_MS }, privateKey);
+  return signed(TICKET_PREFIX, { v: 1, email: str(email).toLowerCase(), project: str(projectName), title: str(title).slice(0, 120), exp: now + TICKET_TTL_MS }, privateKey);
 }
 
 /**
  * Opens a launch ticket for the signed-in visitor `email`. `{ ok, projectName }` or `{ ok: false, error }`.
  * @param {string} ticket
  * @param {{ email?: string, now?: number, publicKey?: string }} [options]
- * @returns {{ ok: true, projectName: string, error?: undefined } | { ok: false, error: string, projectName?: undefined }}
+ * @returns {{ ok: true, projectName: string, title: string, error?: undefined } | { ok: false, error: string, projectName?: undefined }}
  */
 export function verifyLaunchTicket(ticket, { email, now = Date.now(), publicKey } = {}) {
   const result = opened(TICKET_PREFIX, ticket, publicKey);
@@ -165,18 +165,19 @@ export function verifyLaunchTicket(ticket, { email, now = Date.now(), publicKey 
   const { payload } = result;
   if (!(Number(payload.exp) > now)) return { ok: false, error: 'This launch is more than 7 days old. Start a new launch.' };
   if (str(payload.email) !== str(email).toLowerCase()) return { ok: false, error: 'This launch was started by another account. Sign in with that account, or start a new launch.' };
-  return { ok: true, projectName: str(payload.project) };
+  return { ok: true, projectName: str(payload.project), title: str(payload.title) };
 }
 
 /**
  * The claim token a new site's First-Run Setup accepts. Optional public hints ride along, signed.
  * @param {{ email?: string, site?: string, centralUrl?: string, githubAppInstallUrl?: string, now?: number, privateKey?: string }} [options]
  */
-export function signSiteClaim({ email, site, centralUrl = '', githubAppInstallUrl = '', now = Date.now(), privateKey } = {}) {
+export function signSiteClaim({ email, site, title = '', centralUrl = '', githubAppInstallUrl = '', now = Date.now(), privateKey } = {}) {
   const origin = siteOriginOf(site);
   if (!origin) throw new Error('The site address must be an https:// address.');
   if (!isEmail(str(email))) throw new Error('A claim needs a confirmed email address.');
   const payload = { v: 1, email: str(email).toLowerCase(), site: origin, exp: now + CLAIM_TTL_MS };
+  if (str(title)) payload.title = str(title).slice(0, 120);
   if (siteOriginOf(centralUrl)) payload.central = siteOriginOf(centralUrl);
   if (/^https:\/\/github\.com\/apps\/[A-Za-z0-9-]+(?:\/installations\/new)?\/?$/.test(str(githubAppInstallUrl))) payload.githubApp = str(githubAppInstallUrl);
   return signed(CLAIM_PREFIX, payload, privateKey);
@@ -187,7 +188,7 @@ export function signSiteClaim({ email, site, centralUrl = '', githubAppInstallUr
  * another address is refused, so a link cannot be replayed against a different fresh deployment.
  * @param {string} token
  * @param {{ siteOrigin?: string, now?: number, publicKey?: string }} [options]
- * @returns {{ ok: true, claim: { email: string, site: string, central: string, githubApp: string, expiresAt: number }, error?: undefined }
+ * @returns {{ ok: true, claim: { email: string, site: string, title: string, central: string, githubApp: string, expiresAt: number }, error?: undefined }
  *   | { ok: false, error: string, claim?: undefined }}
  */
 export function verifySiteClaim(token, { siteOrigin, now = Date.now(), publicKey } = {}) {
@@ -207,6 +208,6 @@ export function verifySiteClaim(token, { siteOrigin, now = Date.now(), publicKey
   if (!isEmail(str(payload.email))) return { ok: false, error: 'This setup link names no email address.' };
   return {
     ok: true,
-    claim: { email: str(payload.email), site: own, central: str(payload.central), githubApp: str(payload.githubApp), expiresAt: Number(payload.exp) },
+    claim: { email: str(payload.email), site: own, title: str(payload.title), central: str(payload.central), githubApp: str(payload.githubApp), expiresAt: Number(payload.exp) },
   };
 }

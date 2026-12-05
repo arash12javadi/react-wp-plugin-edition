@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   accountEmailDefinitions, AUTH_CONFIRM_PATH, defaultAccountEmailSettings, normalizeAccountEmailSettings, safeSitePath,
 } from '../../lib/accountEmails.js';
-import { mergeEmailTemplate, renderEmailTemplate } from '../../lib/emailTemplate.js';
+import { mergeEmailTemplate, renderEmailTemplate, templateOverrides } from '../../lib/emailTemplate.js';
 import {
   fetchAccountEmailStatus, loadAccountEmailSettings, saveAccountEmailSettings, sendAccountEmailTest,
   type AccountEmailSettings, type AccountEmailStatus,
@@ -131,6 +131,13 @@ export default function EmailsPanel() {
     users_url: `${origin}/admin?section=users`,
   }), [origin, siteTitle]);
 
+  const siteSends = settings.sender === 'site';
+  const ready = status?.canSend === true;
+  // Emails Supabase sends while it is the sender, whose wording was changed here and so is not what goes out.
+  const unusedWording = siteSends ? [] : Object.keys(templateOverrides(accountEmailDefinitions, settings.templates))
+    .filter((id) => accountEmailDefinitions[id as TemplateId]?.supabaseTemplate)
+    .map((id) => accountEmailDefinitions[id as TemplateId].label);
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setSaving(true);
@@ -148,7 +155,9 @@ export default function EmailsPanel() {
       await saveAccountEmailSettings({ ...settings, site_url: status?.siteUrlFromEnv ? settings.site_url : (settings.site_url || origin) });
       const reloaded = await loadAccountEmailSettings(true);
       setSettings(reloaded);
-      setFeedback('Email settings saved.');
+      setFeedback(!siteSends && unusedWording.length
+        ? `Email settings saved. Supabase still sends ${unusedWording.join(' and ')}, so the wording here is not used until “This site sends them” is chosen.`
+        : 'Email settings saved.');
       void refreshStatus();
     } catch (saveError: unknown) {
       setError(saveError instanceof Error ? saveError.message : 'The email settings could not be saved.');
@@ -169,8 +178,6 @@ export default function EmailsPanel() {
 
   if (loading) return <div className={styles.loading} role="status">Loading email settings…</div>;
 
-  const siteSends = settings.sender === 'site';
-  const ready = status?.canSend === true;
 
   return (
     <>
@@ -189,6 +196,14 @@ export default function EmailsPanel() {
             This site sends them, with the wording below and through Settings → Integrations → Email.
           </label>
           {statusError && <div className={styles.warning}>{statusError}</div>}
+          {unusedWording.length > 0 && (
+            <div className={styles.warning} role="note">
+              <strong>Your wording for {unusedWording.join(' and ')} is not being sent.</strong> Supabase sends these emails
+              itself, from its own address and with the template in the Supabase dashboard, so new accounts get Supabase’s
+              email. To send yours, choose “This site sends them” and fill in Settings → Integrations → Email (the server also
+              needs SUPABASE_SECRET_KEY). Or paste it into Supabase with “Copy for Supabase” below.
+            </div>
+          )}
           {status && siteSends && !ready && (
             <div className={styles.warning}>
               <strong>The site cannot send them yet, so Supabase keeps sending its own.</strong> {status.reason}

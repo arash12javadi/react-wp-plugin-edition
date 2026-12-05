@@ -36,6 +36,7 @@ import { updatesRouter } from './routes/updates';
 import { registerCentralUpdateRoutes } from './routes/centralUpdates';
 import { registerIntegrationRoutes } from './integrations';
 import { registerAccountEmailRoutes } from './accountEmails';
+import { pgConnectionString } from '../../server/pgConnection.mjs';
 import { registerDeploymentRoutes } from './deployment';
 import { registerLicenseLinkRoutes } from './licenseLink';
 import { registerSchemaUpdateRoutes } from './schemaUpdate';
@@ -540,7 +541,7 @@ async function installSupabase(
     return c.json({ error: 'Supabase provisioning needs the database password (and project URL) or a full connection string.' }, 400);
   }
   const { Client } = await import('pg');
-  const client = new Client({ connectionString, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000 });
+  const client = new Client({ connectionString: pgConnectionString(connectionString), ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: 15000 });
   try {
     await client.connect();
     // Lock the installer once the site is provisioned. A second run must not overwrite the seeded

@@ -30,7 +30,7 @@ import type { Context, Hono } from 'hono';
 import { randomBytes } from 'node:crypto';
 import { supabaseSchemaSql } from './schemaText';
 import { reloadRuntimeConfig } from './config';
-import { describeDbError } from '../lib/db/index';
+import { describeDbError, scrubSecrets } from '../lib/db/index';
 import {
   ENV_NAMES,
   databaseUrlFrom,
@@ -45,6 +45,7 @@ import {
 import { applySchemaPrivileges } from '../../server/schemaPrivileges.mjs';
 import { recordCoreSchemaApplied } from '../../server/schemaMigrate.mjs';
 import { siteOriginOf, verifySiteClaim } from '../../server/siteClaim.mjs';
+import { pgConnectionString } from '../../server/pgConnection.mjs';
 
 type Env = Record<string, string | undefined>;
 type PgClient = {
@@ -58,6 +59,14 @@ export type PromoteAdmin = (client: PgClient, adminUserId: string, adminEmail: s
 const MIN_PASSWORD = 12;
 const env = (): Env => (globalThis as { process?: { env?: Env } }).process?.env ?? {};
 const str = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+/** The password inside a connection string, so an error message that quotes it can be scrubbed. */
+const passwordOf = (url: string) => {
+  try {
+    return decodeURIComponent(new URL(url).password);
+  } catch {
+    return '';
+  }
+};
 
 /** Once this process has seen an installed database it never asks again. */
 let installedSeen = false;
@@ -78,7 +87,7 @@ export function firstRunEnvironment(source: Env = env()) {
 
 async function openClient(databaseUrl: string, timeoutMs = 15000): Promise<PgClient> {
   const { Client } = await import('pg');
-  const client = new Client({ connectionString: databaseUrl, ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: timeoutMs }) as unknown as PgClient;
+  const client = new Client({ connectionString: pgConnectionString(databaseUrl), ssl: { rejectUnauthorized: false }, connectionTimeoutMillis: timeoutMs }) as unknown as PgClient;
   await client.connect();
   return client;
 }
@@ -162,9 +171,28 @@ const describeConnection = (url: string) => {
 };
 
 export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdmin: PromoteAdmin }): void {
+  /**
+   * The public half of this deployment's database configuration (the project address and the publishable key:
+   * what any page of the site would carry). A page built before Vercel attached the Supabase variables has none,
+   * and without this it would open the Setup Wizard on a site that is configured on the server.
+   */
+  app.get('/api/runtime-config', (c) => {
+    const setup = firstRunEnvironment();
+    c.header('Cache-Control', 'no-store');
+    if (!setup.supabase || !setup.supabaseUrl || !setup.publishableKey) return c.json({});
+    return c.json({ dbType: 'supabase', supabaseUrl: setup.supabaseUrl, supabasePublishableKey: setup.publishableKey });
+  });
+
   app.get('/api/first-run/status', async (c) => {
     const setup = firstRunEnvironment();
-    if (installedSeen || !setup.supabase || !setup.supabaseUrl || !setup.databaseUrl) return c.json({ needed: false });
+    if (installedSeen || !setup.supabase || !setup.supabaseUrl) return c.json({ needed: false });
+    // Said out loud, because the recovery screen is otherwise left with only "table not found" to show.
+    if (!setup.databaseUrl) {
+      return c.json({
+        needed: false,
+        error: 'This deployment has no database connection string, so it cannot create its tables. Add DATABASE_URL (or connect the Supabase integration, which writes POSTGRES_URL_NON_POOLING), then redeploy.',
+      });
+    }
     if (Date.now() - emptySeenAt < 10_000) return c.json({ needed: true, ready: Boolean(setup.secretKey) });
     let client: PgClient | null = null;
     try {
@@ -182,7 +210,8 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
       });
     } catch (error) {
       // An unreachable database is the recovery screen's to report, not a first run.
-      return c.json({ needed: false, error: describeDbError(error) });
+      // Scrubbed: this route is public, and a driver message can quote the connection string.
+      return c.json({ needed: false, error: `The server could not connect to its database: ${scrubSecrets(describeDbError(error), passwordOf(setup.databaseUrl))}` });
     } finally {
       await client?.end().catch(() => undefined);
     }
@@ -192,9 +221,7 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
     if (installedSeen) return c.json({ error: 'This site is already set up. First-Run Setup is closed.' }, 403);
     if (throttled()) return c.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, 429);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const siteTitle = str(body.siteTitle).slice(0, 120);
     const password = typeof body.password === 'string' ? body.password : '';
-    if (!siteTitle) return c.json({ error: 'Enter a site title.' }, 400);
     if (password.length < MIN_PASSWORD) return c.json({ error: `The password must be at least ${MIN_PASSWORD} characters long.` }, 400);
     if (password.length > 200) return c.json({ error: 'The password is too long.' }, 400);
 
@@ -210,6 +237,8 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
     const verified = verifySiteClaim(str(body.claim), { siteOrigin: origin });
     if (!verified.ok) return c.json({ error: verified.error }, 403);
     const { email, central, githubApp } = verified.claim;
+    // The title the owner gave at launch rides in the signed claim; a typed one (the form, after a lost link) wins.
+    const siteTitle = (str(body.siteTitle) || verified.claim.title || 'My React-WP site').slice(0, 120);
 
     let client: PgClient | null = null;
     try {

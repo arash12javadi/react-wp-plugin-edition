@@ -438,6 +438,31 @@ export function templateOverrides(definitions, templates) {
 }
 
 /**
+ * The button a custom-layout email gets when its HTML never uses the link it exists to deliver.
+ *
+ * A custom layout is sent as written, so one that leaves out `{confirm_url}` (or `{reset_url}`, or any
+ * placeholder whose value is `buttonUrl`) would reach the inbox without a way to confirm the account or
+ * reset the password: the email would look right and do nothing. The button and the plain address are
+ * added where `{details}` is, or at the end. A template that uses the link anywhere is left alone.
+ */
+function missingLinkHtml(template, values, buttonUrl, color) {
+  const url = String(buttonUrl || '').trim();
+  if (!isWebUrl(url)) return '';
+  const source = `${template?.subject ?? ''}
+${template?.body ?? ''}`;
+  if (source.includes(url)) return '';
+  const linked = Object.keys(values || {}).some((name) => String(values[name] ?? '').trim() === url && source.includes(`{${name}}`));
+  if (linked) return '';
+  const accent = safeEmailColor(color);
+  const label = fillPlaceholders(template?.button_label, values).trim() || 'Open the link';
+  const href = escapeEmailHtml(url);
+  return `<div style="max-width:600px;margin:0 auto;padding:0 24px 24px;font-family:Helvetica,Arial,sans-serif;text-align:center">
+  <p style="margin:24px 0"><a href="${href}" style="display:inline-block;background:${accent};color:#ffffff;text-decoration:none;padding:12px 22px;border-radius:6px;font-weight:bold">${escapeEmailHtml(label)}</a></p>
+  <p style="margin:0 0 16px;font-size:12px;color:#777777;line-height:1.5">If the button does not work, copy this address into your browser:<br>${link(href, accent)}</p>
+</div>`;
+}
+
+/**
  * The whole message: `{ subject, html, text }`.
  *
  * `buttonUrl` is the address the button opens (a confirmation link, an order page); it is only drawn
@@ -447,7 +472,9 @@ export function templateOverrides(definitions, templates) {
 export function renderEmailTemplate(template, values = {}, {
   color = '#2271b1', footer = '', buttonUrl = '', extraHtml = '', extraText = '', logo = null,
 } = {}) {
-  if (template?.layout === 'custom') return renderCustomEmail(template, values, { extraHtml, logo });
+  if (template?.layout === 'custom') {
+    return renderCustomEmail(template, values, { extraHtml: `${extraHtml || ''}${missingLinkHtml(template, values, buttonUrl, color)}`, logo });
+  }
   const accent = safeEmailColor(color);
   const subject = fillPlaceholders(template?.subject, values).replace(/[\r\n]+/g, ' ').trim();
   const heading = fillPlaceholders(template?.heading, values).trim();
