@@ -45,6 +45,7 @@ import {
   clearAssetCompressionCache, compressedAsset, compressForResponse, compressibleContentType, negotiateEncoding,
 } from './server/middleware/compression.mjs';
 import { describeDbError, projectRefFromUrl, resolveConnectionString, withClient } from './server/db.mjs';
+import { readInstalledState } from './server/installedState.mjs';
 import { applySchemaPrivileges } from './server/schemaPrivileges.mjs';
 import { recordCoreSchemaApplied } from './server/schemaMigrate.mjs';
 
@@ -277,13 +278,9 @@ const install = async (body) => {
     // Locked once provisioned, exactly like the universal installer (src/server/index.ts): a second run
     // would promote whichever account the request names. A factory reset drops `public` (and this
     // option with it), which is what re-opens the wizard.
-    const lock = await client.query(
-      `select case
-         when to_regclass('public.options') is null then false
-         else exists (select 1 from public.options where option_name = 'installed' and option_value = 'true')
-       end as installed`,
-    );
-    if (lock.rows?.[0]?.installed === true) {
+    // Two statements, never one `case` guard: Postgres resolves `public.options` before the guard runs, so
+    // a single statement throws on an empty project (server/installedState.mjs).
+    if ((await readInstalledState(client)).installed) {
       locked = true;
       return null;
     }

@@ -46,6 +46,7 @@ import { applySchemaPrivileges } from '../../server/schemaPrivileges.mjs';
 import { recordCoreSchemaApplied } from '../../server/schemaMigrate.mjs';
 import { siteOriginOf, verifySiteClaim } from '../../server/siteClaim.mjs';
 import { pgConnectionString } from '../../server/pgConnection.mjs';
+import { readInstalledState } from '../../server/installedState.mjs';
 
 type Env = Record<string, string | undefined>;
 type PgClient = {
@@ -94,15 +95,9 @@ async function openClient(databaseUrl: string, timeoutMs = 15000): Promise<PgCli
 
 /** True when the database already holds an installed site: the `installed` option, or any administrator. */
 async function isInstalled(client: PgClient): Promise<boolean> {
-  const result = await client.query(
-    `select
-       case when to_regclass('public.options') is null then false
-            else exists (select 1 from public.options where option_name = 'installed' and option_value = 'true') end as installed,
-       case when to_regclass('public.profiles') is null then false
-            else exists (select 1 from public.profiles where role in ('administrator', 'super_admin')) end as has_admin`,
-  );
-  const row = result.rows[0] || {};
-  return row.installed === true || row.has_admin === true;
+  // Never one statement with a `case` guard: an empty database fails it (server/installedState.mjs).
+  const state = await readInstalledState(client);
+  return state.installed || state.hasAdmin;
 }
 
 /** The address this request reached. On Vercel the forwarded host is the one the visitor typed. */
@@ -211,7 +206,7 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
     } catch (error) {
       // An unreachable database is the recovery screen's to report, not a first run.
       // Scrubbed: this route is public, and a driver message can quote the connection string.
-      return c.json({ needed: false, error: `The server could not connect to its database: ${scrubSecrets(describeDbError(error), passwordOf(setup.databaseUrl))}` });
+      return c.json({ needed: false, error: `The server could not check its database: ${scrubSecrets(describeDbError(error), passwordOf(setup.databaseUrl))}` });
     } finally {
       await client?.end().catch(() => undefined);
     }

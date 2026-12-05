@@ -37,6 +37,7 @@ import { registerCentralUpdateRoutes } from './routes/centralUpdates';
 import { registerIntegrationRoutes } from './integrations';
 import { registerAccountEmailRoutes } from './accountEmails';
 import { pgConnectionString } from '../../server/pgConnection.mjs';
+import { readInstalledState } from '../../server/installedState.mjs';
 import { registerDeploymentRoutes } from './deployment';
 import { registerLicenseLinkRoutes } from './licenseLink';
 import { registerSchemaUpdateRoutes } from './schemaUpdate';
@@ -550,13 +551,9 @@ async function installSupabase(
     // on Vercel — where the read-only filesystem keeps no config file and `DATABASE_URL`
     // are not set until the returned block is pasted in and the site redeployed. A factory reset
     // drops the `public` schema (and this option with it), which is what re-opens the wizard.
-    const lock = await client.query(
-      `select case
-         when to_regclass('public.options') is null then false
-         else exists (select 1 from public.options where option_name = 'installed' and option_value = 'true')
-       end as installed`,
-    );
-    if (lock.rows?.[0]?.installed === true) {
+    // Two statements, never one `case` guard: Postgres resolves `public.options` before the guard runs, so
+    // a single statement throws on the empty project this installer exists for (server/installedState.mjs).
+    if ((await readInstalledState(client)).installed) {
       return c.json({ error: 'This site is already installed. The installer is locked. To start over, use Settings → Advanced → Reset Website.' }, 409);
     }
     const coreSchema = await supabaseSchemaSql();
