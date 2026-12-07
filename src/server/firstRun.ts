@@ -44,7 +44,8 @@ import {
 } from '../lib/envNames.js';
 import { applySchemaPrivileges } from '../../server/schemaPrivileges.mjs';
 import { recordCoreSchemaApplied } from '../../server/schemaMigrate.mjs';
-import { siteOriginOf, verifySiteClaim } from '../../server/siteClaim.mjs';
+import { siteOriginOf, verifySiteClaim, verifySiteOwner } from '../../server/siteClaim.mjs';
+import { DEFAULT_CATALOGUE_ORIGIN } from '../../server/catalogueUpdates.mjs';
 import { pgConnectionString } from '../../server/pgConnection.mjs';
 import { readInstalledState } from '../../server/installedState.mjs';
 
@@ -144,6 +145,33 @@ async function upsertAuthUser(client: PgClient, { supabaseUrl, secretKey, email,
 
 const generateKey = () => randomBytes(32).toString('hex');
 
+/** Asks the platform that launched this site who owns it (automatic one-click launches). Null when it knows of none. */
+async function ownerFromPlatform(origin: string) {
+  const central = siteOriginOf(env().RWP_CENTRAL_URL) || DEFAULT_CATALOGUE_ORIGIN;
+  const response = await fetch(`${central}/api/plugins/rwp-saas-installer/auto-launch/owner?site=${encodeURIComponent(origin)}`, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(15000),
+  }).catch(() => null);
+  if (!response?.ok) return null;
+  const payload = (await response.json().catch(() => null)) as { owner?: unknown } | null;
+  return verifySiteOwner(str(payload?.owner), { siteOrigin: origin });
+}
+
+/**
+ * Sends this new site's keys to the platform that launched it, which mails them once to the launcher's own address
+ * (the owner chose this; see the installer README for what it exposes). Best effort: false when it was not mailed.
+ */
+async function mailKeysToOwner(central: string, site: string, secrets: Record<string, string>): Promise<boolean> {
+  const platform = siteOriginOf(central) || siteOriginOf(env().RWP_CENTRAL_URL) || DEFAULT_CATALOGUE_ORIGIN;
+  const response = await fetch(`${platform}/api/plugins/rwp-saas-installer/auto-launch/secrets`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ site, secrets }),
+    signal: AbortSignal.timeout(20000),
+  }).catch(() => null);
+  return Boolean(response?.ok);
+}
+
 /** Per-instance throttle for the setup POST: it is public until the site is installed. */
 const attempts: number[] = [];
 const ATTEMPT_WINDOW_MS = 15 * 60_000;
@@ -216,7 +244,10 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
     if (installedSeen) return c.json({ error: 'This site is already set up. First-Run Setup is closed.' }, 403);
     if (throttled()) return c.json({ error: 'Too many attempts. Wait a few minutes and try again.' }, 429);
     const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    const password = typeof body.password === 'string' ? body.password : '';
+    // Two ways in. A setup link (claim) with the password it carries; or no link at all, where the platform says who
+    // the owner is and which password hash to set, and nothing the visitor sends is used.
+    const hosted = !str(body.claim);
+    const password = hosted ? randomBytes(32).toString('base64url') : typeof body.password === 'string' ? body.password : '';
     if (password.length < MIN_PASSWORD) return c.json({ error: `The password must be at least ${MIN_PASSWORD} characters long.` }, 400);
     if (password.length > 200) return c.json({ error: 'The password is too long.' }, 400);
 
@@ -229,11 +260,22 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
     }
 
     const origin = requestOrigin(c);
-    const verified = verifySiteClaim(str(body.claim), { siteOrigin: origin });
-    if (!verified.ok) return c.json({ error: verified.error }, 403);
-    const { email, central, githubApp } = verified.claim;
-    // The title the owner gave at launch rides in the signed claim; a typed one (the form, after a lost link) wins.
-    const siteTitle = (str(body.siteTitle) || verified.claim.title || 'My React-WP site').slice(0, 120);
+    let email: string;
+    let central: string;
+    let githubApp: string;
+    let title: string;
+    let passwordHash = '';
+    if (hosted) {
+      const owner = await ownerFromPlatform(origin);
+      if (!owner) return c.json({ error: 'No launch is waiting for this address.', code: 'no_owner' }, 404);
+      ({ email, central, githubApp, title, passwordHash } = owner);
+    } else {
+      const verified = verifySiteClaim(str(body.claim), { siteOrigin: origin });
+      if (!verified.ok) return c.json({ error: verified.error }, 403);
+      ({ email, central, githubApp, title } = verified.claim);
+    }
+    // The title the owner gave at launch rides in the signed answer; a typed one (the form, after a lost link) wins.
+    const siteTitle = ((hosted ? '' : str(body.siteTitle)) || title || 'My React-WP site').slice(0, 120);
 
     let client: PgClient | null = null;
     try {
@@ -252,6 +294,8 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
       await recordCoreSchemaApplied(client, coreSchema).catch(() => false);
 
       const userId = await upsertAuthUser(client, { supabaseUrl: setup.supabaseUrl, secretKey: setup.secretKey, email, password, siteTitle });
+      // The generated password is known only to its owner: set the hash the platform sent over the random one.
+      if (passwordHash) await client.query('update auth.users set encrypted_password = $1 where id = $2', [passwordHash, userId]);
       const admin = await promoteAdmin(client, userId, email);
       if (admin.role !== 'administrator') {
         // Not marked installed, so the owner can run this again once the account exists.
@@ -278,6 +322,14 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
       if (!secretBoxKeyFrom(source)) generated.RWP_SECRET_BOX_KEY = generateKey();
       if (!str(source.SESSION_COOKIE_SECRET)) generated.SESSION_COOKIE_SECRET = generateKey();
 
+      const keysEmailed = await mailKeysToOwner(central, origin, {
+        supabaseUrl: setup.supabaseUrl,
+        publishableKey: setup.publishableKey,
+        secretKey: setup.secretKey,
+        databaseUrl: setup.databaseUrl,
+        ...generated,
+      });
+
       // What to add in Vercel so this project carries the canonical names. Secret values that already live in
       // Vercel are never echoed back: the owner copies them there from the variable that holds them now.
       const canonical = [
@@ -297,6 +349,7 @@ export function registerFirstRunRoutes(app: Hono, { promoteAdmin }: { promoteAdm
         supabase: { url: setup.supabaseUrl, dashboard: 'https://supabase.com/dashboard' },
         database: describeConnection(setup.databaseUrl),
         generated,
+        keysEmailed,
         canonical,
         central: central || '',
         githubApp: githubApp || '',

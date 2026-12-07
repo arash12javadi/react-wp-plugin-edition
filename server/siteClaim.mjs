@@ -26,6 +26,7 @@ import { signPayload, verifyPayload } from './licenseCrypto.mjs';
 
 export const CLAIM_PREFIX = 'rwp-site-claim-v1|';
 export const TICKET_PREFIX = 'rwp-launch-ticket-v1|';
+export const OWNER_PREFIX = 'rwp-site-owner-v1|';
 export const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
 export const TICKET_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -166,6 +167,37 @@ export function verifyLaunchTicket(ticket, { email, now = Date.now(), publicKey 
   if (!(Number(payload.exp) > now)) return { ok: false, error: 'This launch is more than 7 days old. Start a new launch.' };
   if (str(payload.email) !== str(email).toLowerCase()) return { ok: false, error: 'This launch was started by another account. Sign in with that account, or start a new launch.' };
   return { ok: true, projectName: str(payload.project), title: str(payload.title) };
+}
+
+const isBcrypt = (value) => /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(str(value));
+
+/**
+ * The platform's answer to a new site asking "who is my owner?" (automatic launches only). Its own prefix, so it can
+ * never be used as a setup link: it carries a bcrypt hash of the generated password, and whoever triggers the setup
+ * cannot choose or learn the password.
+ * @param {{ email?: string, site?: string, title?: string, passwordHash?: string, centralUrl?: string, githubAppInstallUrl?: string, now?: number, privateKey?: string }} [options]
+ */
+export function signSiteOwner({ email, site, title = '', passwordHash, centralUrl = '', githubAppInstallUrl = '', now = Date.now(), privateKey } = {}) {
+  const origin = siteOriginOf(site);
+  if (!origin || !isEmail(str(email)) || !isBcrypt(passwordHash)) throw new Error('An owner answer needs an https address, an email and a password hash.');
+  const payload = { v: 1, email: str(email).toLowerCase(), site: origin, ph: str(passwordHash), title: str(title).slice(0, 120), exp: now + 10 * 60_000 };
+  if (siteOriginOf(centralUrl)) payload.central = siteOriginOf(centralUrl);
+  if (/^https:\/\/github\.com\/apps\/[A-Za-z0-9-]+(?:\/installations\/new)?\/?$/.test(str(githubAppInstallUrl))) payload.githubApp = str(githubAppInstallUrl);
+  return signed(OWNER_PREFIX, payload, privateKey);
+}
+
+/**
+ * @param {string} token
+ * @param {{ siteOrigin?: string, now?: number, publicKey?: string }} [options]
+ * @returns {{ email: string, title: string, passwordHash: string, central: string, githubApp: string } | null}
+ */
+export function verifySiteOwner(token, { siteOrigin, now = Date.now(), publicKey } = {}) {
+  const result = opened(OWNER_PREFIX, token, publicKey);
+  if (!result.ok) return null;
+  const { payload } = result;
+  const own = siteOriginOf(siteOrigin);
+  if (!(Number(payload.exp) > now) || !own || str(payload.site) !== own || !isEmail(str(payload.email)) || !isBcrypt(payload.ph)) return null;
+  return { email: str(payload.email), title: str(payload.title), passwordHash: str(payload.ph), central: str(payload.central), githubApp: str(payload.githubApp) };
 }
 
 /**

@@ -24,6 +24,7 @@ const PASSWORD_KEY = 'rwp_first_run_pw';
 const MIN_PASSWORD = 12;
 
 interface Result {
+  keysEmailed?: boolean;
   admin: { email: string; role: string };
   site: { url: string; title: string; adminUrl: string };
   supabase: { url: string; dashboard: string };
@@ -168,7 +169,9 @@ function Finished({ result, password }: { result: Result; password: string }) {
         <ul className={styles.list}>
           <Row name="Admin address" value={result.site.adminUrl} />
           <Row name="Email" value={result.admin.email} />
-          <Row name="Password" value={password} secret />
+          {password
+            ? <Row name="Password" value={password} secret />
+            : <Row name="Password" value="The one shown on the launch page and emailed to you" copy={false} />}
           <Row name="Role" value={result.admin.role} copy={false} />
         </ul>
       </div>
@@ -181,7 +184,8 @@ function Finished({ result, password }: { result: Result; password: string }) {
             <>
               <Row name="Database host" value={`${result.database.host}:${result.database.port}`} />
               <Row name="Database / user" value={`${result.database.database} / ${result.database.user}`} />
-              <Row name="Database password" value="In Vercel → Storage → your Supabase database" copy={false} />
+              <Row name="Keys by email" value={result.keysEmailed ? 'Emailed to the account that launched this site' : 'Not emailed: copy them from Vercel'} copy={false} />
+          <Row name="Database password" value="In Vercel → Storage → your Supabase database" copy={false} />
             </>
           ) : null}
         </ul>
@@ -267,6 +271,8 @@ export default function FirstRunSetup() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ claim, siteTitle: title.trim(), password: chosen }),
       });
+      // No link and the platform knows no launch for this address: show the waiting screen, not an error.
+      if (!claim && response.status === 404) return;
       const payload = await response.json().catch(() => null) as (Result & { error?: string }) | null;
       if (!response.ok || !payload) throw new Error(payload?.error || `Setup failed (HTTP ${response.status}).`);
       window.sessionStorage.removeItem(CLAIM_KEY);
@@ -282,7 +288,8 @@ export default function FirstRunSetup() {
 
   // The link carried the title and the password: nothing to ask, set the site up now (once).
   useEffect(() => {
-    if (started.current || !claim || !siteTitle.trim() || password.length < MIN_PASSWORD) return;
+    // Without a link the server asks the platform who the owner is; with one, the link's title and password are used.
+    if (started.current || (claim && (!siteTitle.trim() || password.length < MIN_PASSWORD))) return;
     started.current = true;
     void run(siteTitle, password);
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -312,10 +319,11 @@ export default function FirstRunSetup() {
           <>
             <h1 className={styles.title}>This site is waiting for its owner</h1>
             <p className={styles.lead}>
-              It was just created and is not set up yet. If it is yours, go back to the page you launched it from, paste
-              this site’s address under “Your launches” and press <strong>Finish setup</strong>. That opens this page with
-              your personal setup link.
+              It was just created and is not set up yet. If it is yours, reload this page. If it still shows, go back to
+              the page you launched it from, paste this site’s address under “Your launches” and press{' '}
+              <strong>Finish setup</strong>. That opens this page with your personal setup link.
             </p>
+            {error ? <p className={styles.lead} role="alert">{error}</p> : null}
           </>
         ) : (
           <form onSubmit={submit} noValidate>
