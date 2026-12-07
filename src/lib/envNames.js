@@ -137,6 +137,19 @@ export function siteUrlFrom(env) {
 }
 
 /**
+ * The Git repository Vercel deployed this site from, as an https URL, from its system variables
+ * (`VERCEL_GIT_PROVIDER`, `VERCEL_GIT_REPO_OWNER`, `VERCEL_GIT_REPO_SLUG`); '' when they are missing or odd.
+ */
+export function gitRepositoryUrlFrom(env) {
+  const source = env || {};
+  const host = { github: 'github.com', gitlab: 'gitlab.com', bitbucket: 'bitbucket.org' }[text(source.VERCEL_GIT_PROVIDER).toLowerCase()];
+  const owner = text(source.VERCEL_GIT_REPO_OWNER);
+  const slug = text(source.VERCEL_GIT_REPO_SLUG);
+  const part = /^[A-Za-z0-9_.-]{1,100}$/;
+  return host && part.test(owner) && part.test(slug) ? `https://${host}/${owner}/${slug}` : '';
+}
+
+/**
  * True for a value that is a Supabase *secret* key whatever name it was found under: an `sb_secret_…` key,
  * or a legacy JWT whose payload says `"role": "service_role"`. A misfiled secret under a public fallback
  * name (a service key pasted into `SUPABASE_ANON_KEY`) must never be copied into a `VITE_` name.

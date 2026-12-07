@@ -223,18 +223,6 @@ export async function checkFirstRunOnServer(): Promise<{ needed: boolean; error:
   }
 }
 
-/** Where First-Run Setup keeps the setup link it was opened with (src/components/FirstRunSetup.tsx). */
-const FIRST_RUN_CLAIM_KEY = 'rwp_first_run_claim';
-
-/** True when this tab was opened with a one-click setup link, or has kept one. */
-const hasSetupLink = (): boolean => {
-  try {
-    return new URL(window.location.href).searchParams.has('rwp_claim') || Boolean(window.sessionStorage.getItem(FIRST_RUN_CLAIM_KEY));
-  } catch {
-    return false;
-  }
-};
-
 /**
  * A page built before the host gave the site its database variables (Vercel's Supabase integration attaches
  * them to the project, and only a build that starts afterwards sees them) carries no database configuration,
@@ -293,17 +281,6 @@ export async function bootDatabase(): Promise<BootResult> {
   };
 
   if (!configured) {
-    // Opened with a one-click setup link, yet neither this page nor the server has a database: the Setup Wizard
-    // would ask for credentials the launch already chose, so say what is missing instead.
-    if (hasSetupLink()) {
-      return {
-        ...base,
-        failure: {
-          problem: 'connection',
-          message: 'This deployment has no database connection yet. In Vercel open the project, then Deployments, and redeploy the latest one so it picks up the Supabase variables. Then open your setup link again.',
-        },
-      };
-    }
     if (await checkInstallOnServer() === true) {
       return {
         ...base,
