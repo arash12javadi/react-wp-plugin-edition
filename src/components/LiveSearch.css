@@ -36,9 +36,9 @@
   box-sizing: border-box;
   padding-block: 4px;
   padding-inline: 16px 6px;
-  border: 2px solid #e2e8f0;
+  border: 2px solid var(--rwpc-border, #e2e8f0);
   border-radius: 50px;
-  background-color: #fff;
+  background-color: var(--rwpc-surface, #fff);
   box-shadow: 0 4px 6px -1px rgb(0 0 0 / 5%), 0 2px 4px -1px rgb(0 0 0 / 3%);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
   transition: border-color .25s ease-in-out, box-shadow .25s ease-in-out;
@@ -61,7 +61,7 @@
   outline: none;
   background: transparent;
   box-shadow: none;
-  color: #1e293b;
+  color: var(--rwpc-text, #1e293b);
   font: inherit;
   font-size: 15px;
 }
@@ -85,9 +85,9 @@
   padding: 8px 20px;
   border: none;
   border-radius: 50px;
-  background-color: #3b82f6;
+  background-color: var(--rwpc-button-bg, #3b82f6);
   box-shadow: none;
-  color: #fff;
+  color: var(--rwpc-button-text, #fff);
   cursor: pointer;
   font: inherit;
   font-size: 14px;
@@ -98,7 +98,7 @@
 
 .rwp-live-search .rwp-live-search-go:hover,
 .rwp-live-search .rwp-live-search-go:focus-visible {
-  background-color: #2563eb;
+  background-color: var(--rwpc-button-hover, #2563eb);
 }
 
 .rwp-live-search .rwp-live-search-go:active {
@@ -116,9 +116,9 @@
   padding: 6px;
   overflow-y: auto;
   list-style: none;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
   border-radius: 8px;
-  background: #fff;
+  background: var(--rwpc-surface, #fff);
   box-shadow: 0 14px 34px rgb(17 24 39 / 16%);
   text-align: start;
 }
@@ -129,24 +129,24 @@
   gap: 12px;
   padding: 8px 10px;
   border-radius: 5px;
-  color: #111827;
+  color: var(--rwpc-text, #111827);
   text-decoration: none;
 }
 
 .rwp-live-search-results a:hover,
 .rwp-live-search-active a {
-  background: #f1f5f9;
+  background: var(--rwpc-background, #f1f5f9);
 }
 
 .rwp-live-search-results small {
   flex: none;
-  color: #6b7280;
+  color: var(--rwpc-muted, #6b7280);
   font-size: .75rem;
 }
 
 .rwp-live-search-note {
   padding: 8px 10px;
-  color: #6b7280;
+  color: var(--rwpc-muted, #6b7280);
   font-size: .88rem;
 }
 
@@ -156,7 +156,7 @@
 }
 
 .rwp-live-search-all a {
-  color: #2271b1;
+  color: var(--rwpc-primary, #2271b1);
   font-size: .88rem;
   font-weight: 600;
 }

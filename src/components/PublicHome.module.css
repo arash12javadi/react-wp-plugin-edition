@@ -23,7 +23,7 @@
 }
 
 .content {
-  color: #334155;
+  color: var(--rwpc-text, #334155);
   line-height: 1.75;
 }
 
@@ -34,7 +34,7 @@
 .content :global(h5),
 .content :global(h6) {
   margin: 1.4em 0 .55em;
-  color: #0f172a;
+  color: var(--rwpc-heading, #0f172a);
   line-height: 1.25;
 }
 
@@ -52,13 +52,13 @@
 .content :global(blockquote) {
   margin: 1.25em 0;
   padding: .75rem 1rem;
-  border-inline-start: 4px solid #6366f1;
-  color: #475569;
-  background: #f8fafc;
+  border-inline-start: 4px solid var(--rwpc-primary, #6366f1);
+  color: var(--rwpc-muted, #475569);
+  background: var(--rwpc-surface, #f8fafc);
 }
 
 .content :global(a) {
-  color: #4f46e5;
+  color: var(--rwpc-primary, #4f46e5);
 }
 
 .content :global(img) {
@@ -70,12 +70,12 @@
    a key the reader should press looks the same while it is being written and after it is published.
    <sub> and <sup> are missing on purpose: the browser already raises and lowers both. */
 .content :global(kbd) {
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--rwpc-border, #cbd5e1);
   border-bottom-width: 2px;
   border-radius: 4px;
   padding: 1px 5px;
-  color: #0f172a;
-  background: #f8fafc;
+  color: var(--rwpc-heading, #0f172a);
+  background: var(--rwpc-surface, #f8fafc);
   font-family: Consolas, monospace;
   font-size: .86em;
 }
@@ -88,15 +88,15 @@
 
 .hero {
   padding: clamp(32px, 7vw, 78px);
-  background: #f1eadf;
-  border: 1px solid #e9dfd1;
+  background: var(--rwpc-hero-bg, #f1eadf);
+  border: 1px solid var(--rwpc-border, #e9dfd1);
   border-radius: 12px;
 }
 
 .hero h1 {
   max-width: 720px;
   margin: 8px 0 18px;
-  color: #111827;
+  color: var(--rwpc-heading, #111827);
   font-size: clamp(2.2rem, 6vw, 4.5rem);
   line-height: 1.02;
   letter-spacing: -.06em;
@@ -104,13 +104,13 @@
 
 .hero p:not(.kicker) {
   max-width: 650px;
-  color: #4b5563;
+  color: var(--rwpc-text, #4b5563);
   font-size: 1.05rem;
 }
 
 .kicker {
   margin: 0;
-  color: #2271b1;
+  color: var(--rwpc-primary, #2271b1);
   font-size: .74rem;
   font-weight: 700;
   letter-spacing: .12em;
@@ -120,7 +120,7 @@
 .heroLink,
 .postCard a,
 .widget a {
-  color: #2271b1;
+  color: var(--rwpc-primary, #2271b1);
   text-decoration: none;
 }
 
@@ -147,7 +147,7 @@
 .sectionHeading h2,
 .widget h2 {
   margin: 4px 0 0;
-  color: #111827;
+  color: var(--rwpc-heading, #111827);
 }
 
 .sectionHeading h2 {
@@ -156,18 +156,18 @@
 
 .postCard {
   padding: 28px 0;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--rwpc-border, #e5e7eb);
 }
 
 .postCard h3 {
   margin: 6px 0 10px;
-  color: #111827;
+  color: var(--rwpc-heading, #111827);
   font-size: 1.6rem;
 }
 
 .postCard p:not(.postMeta) {
   margin-bottom: 16px;
-  color: #6b7280;
+  color: var(--rwpc-muted, #6b7280);
 }
 
 .postCard a {
@@ -176,7 +176,7 @@
 
 .postMeta,
 .muted {
-  color: #6b7280;
+  color: var(--rwpc-muted, #6b7280);
   font-size: .85rem;
 }
 
@@ -188,7 +188,7 @@
 
 .widget {
   padding-bottom: 28px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid var(--rwpc-border, #e5e7eb);
 }
 
 .widget h2 {
@@ -200,10 +200,10 @@
   width: 100%;
   box-sizing: border-box;
   padding: 11px 12px;
-  border: 1px solid #d1d5db;
+  border: 1px solid var(--rwpc-border, #d1d5db);
   border-radius: 5px;
-  background: #fff;
-  color: #111827;
+  background: var(--rwpc-surface, #fff);
+  color: var(--rwpc-text, #111827);
 }
 
 .widget ul {

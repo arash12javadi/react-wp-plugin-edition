@@ -402,24 +402,28 @@
 .rwp-user-dashboard-tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-block: 1rem;
-  border-block-end: 1px solid rgb(127 127 127 / 25%);
+  gap: 0.35rem;
+  margin-block: 1.25rem;
 }
 
 .rwp-user-dashboard-tab {
-  padding: 0.55rem 0.9rem;
-  border: 0;
-  border-block-end: 2px solid transparent;
-  background: none;
+  padding: 0.5rem 1rem;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
+  border-radius: 999px;
+  background: var(--rwpc-surface, #fff);
   color: inherit;
   font: inherit;
+  font-size: 0.92rem;
   cursor: pointer;
-  opacity: 0.75;
+}
+
+.rwp-user-dashboard-tab:hover {
+  border-color: var(--rwpc-primary, #4f46e5);
 }
 
 .rwp-user-dashboard-tab[aria-selected='true'] {
-  border-block-end-color: currentColor;
+  border-color: var(--rwpc-button-bg, #4f46e5);
+  background: var(--rwpc-button-bg, #4f46e5);
+  color: var(--rwpc-button-text, #fff);
   font-weight: 600;
-  opacity: 1;
 }

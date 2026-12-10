@@ -1,24 +1,32 @@
 .dashboard {
   box-sizing: border-box;
-  width: min(100%, 900px);
-  margin: 24px auto;
+  width: min(100% - 24px, 980px);
+  margin: 32px auto 48px;
 }
 
 .header {
   display: flex;
-  gap: 16px;
+  flex-wrap: wrap;
+  gap: 18px;
   align-items: center;
-  margin-block-end: 22px;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
+  border-block-start: 4px solid var(--rwpc-primary, #4f46e5);
+  border-radius: 14px;
+  padding: 22px 24px;
+  background: var(--rwpc-surface, #fff);
+  box-shadow: 0 8px 24px rgb(15 23 42 / 6%);
 }
 
 .header h2 {
   margin: 0;
+  color: var(--rwpc-heading, #111827);
   font-size: 1.5rem;
 }
 
 .header p {
   margin: 4px 0 0;
-  color: #64748b;
+  overflow-wrap: anywhere;
+  color: var(--rwpc-muted, #64748b);
   font-size: 0.9rem;
 }
 
@@ -34,8 +42,8 @@
 .avatarFallback {
   display: grid;
   place-items: center;
-  color: #fff;
-  background: #4f46e5;
+  color: var(--rwpc-button-text, #fff);
+  background: var(--rwpc-button-bg, #4f46e5);
   font-size: 1.6rem;
   font-weight: 700;
 }
@@ -43,34 +51,55 @@
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 14px;
+  gap: 16px;
 }
 
 .card {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  border: 1px solid #e5e7eb;
-  border-radius: 10px;
-  padding: 18px;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
+  border-radius: 12px;
+  padding: 20px;
   color: inherit;
-  background: #fff;
+  background: var(--rwpc-surface, #fff);
+  box-shadow: 0 2px 8px rgb(15 23 42 / 4%);
   cursor: pointer;
   font: inherit;
   text-align: start;
   text-decoration: none;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
 }
 
-.card:hover {
-  border-color: #a5b4fc;
-  box-shadow: 0 6px 18px rgb(15 23 42 / 8%);
+.card:hover,
+.card:focus-visible {
+  border-color: var(--rwpc-primary, #4f46e5);
+  box-shadow: 0 10px 24px rgb(15 23 42 / 10%);
+  transform: translateY(-2px);
 }
 
 .card strong {
-  color: #111827;
+  color: var(--rwpc-heading, #111827);
+  font-size: 1.02rem;
 }
 
 .card span {
-  color: #64748b;
+  color: var(--rwpc-muted, #64748b);
   font-size: 0.86rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
+
+  .card:hover,
+  .card:focus-visible {
+    transform: none;
+  }
+}
+
+/* The profile form's heading sits on the page itself, so it follows the site's colours. */
+.dashboard :global(.rwp-user-profile h2#profile-heading) {
+  color: var(--rwpc-heading, #111827);
 }

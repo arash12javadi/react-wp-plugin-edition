@@ -10,7 +10,7 @@ import {
  * decides which area changes and what enters history.
  */
 
-export type EditorTab = ThemeAreaId | 'css';
+export type EditorTab = ThemeAreaId | 'colors' | 'css';
 
 export interface EditorState {
   saved: ThemeSettings;
@@ -35,6 +35,10 @@ export type EditorAction =
   | { type: 'setFooterColumns'; columns: number }
   | { type: 'replaceArea'; area: ThemeAreaId; layout: AnyAreaLayout }
   | { type: 'setCode'; field: ThemeCodeField; value: string }
+  /** An empty value goes back to the theme default. */
+  | { type: 'setColor'; id: string; value: string }
+  /** A preset: every colour at once, as one undo step. */
+  | { type: 'setColors'; colors: Record<string, string> }
   | { type: 'resetTab'; tab: EditorTab }
   | { type: 'undo' }
   | { type: 'redo' };
@@ -48,6 +52,7 @@ export const tabCodeFields: Record<EditorTab, ThemeCodeField[]> = {
   sidebar: ['custom_sidebar_code'],
   comments: ['custom_comments_css'],
   index: [],
+  colors: [],
   css: ['custom_css'],
 };
 
@@ -111,10 +116,18 @@ export function themeEditorReducer(state: EditorState, action: EditorAction): Ed
       return commitArea(state, action.area, action.layout, `json:${action.area}`);
     case 'setCode':
       return commit(state, { ...draft, [action.field]: action.value }, `code:${action.field}`);
+    case 'setColor': {
+      const colors = { ...draft.layout.colors };
+      if (action.value) colors[action.id] = action.value; else delete colors[action.id];
+      return commit(state, { ...draft, layout: { ...draft.layout, colors } }, `color:${action.id}`);
+    }
+    case 'setColors':
+      return commit(state, { ...draft, layout: { ...draft.layout, colors: { ...action.colors } } });
     case 'resetTab': {
       let next: ThemeSettings = { ...draft };
       tabCodeFields[action.tab].forEach((field) => { next[field] = ''; });
-      if (action.tab !== 'css') next = withArea(next, action.tab, defaultAreaLayout(action.tab));
+      if (action.tab === 'colors') next = { ...next, layout: { ...next.layout, colors: {} } };
+      else if (action.tab !== 'css') next = withArea(next, action.tab, defaultAreaLayout(action.tab));
       return commit(state, next);
     }
     case 'undo': {

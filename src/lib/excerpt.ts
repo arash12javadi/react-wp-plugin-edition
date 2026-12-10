@@ -1,5 +1,7 @@
 import { applyFilters } from '../core/hooks';
 
+const blockElements = 'address,article,aside,blockquote,br,caption,dd,div,dl,dt,figcaption,figure,footer,h1,h2,h3,h4,h5,h6,header,hr,li,main,nav,ol,p,pre,section,table,td,th,tr,ul';
+
 /**
  * DOMParser documents are inert. Assigning to innerHTML on a createElement('div') is not:
  * the browser starts loading <img> elements immediately, so <img src=x onerror=...> in post
@@ -7,6 +9,11 @@ import { applyFilters } from '../core/hooks';
  */
 const stripHtml = (html: string): string => {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
+  // textContent joins "<h1>Title</h1><p>Text</p>" into "TitleText": space out blocks, not inline tags.
+  parsed.body.querySelectorAll(blockElements).forEach((element) => {
+    element.before(' ');
+    element.after(' ');
+  });
   return (parsed.body.textContent || '').replace(/\s+/g, ' ').trim();
 };
 

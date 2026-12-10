@@ -161,11 +161,11 @@ export default function CookiePanel() {
           <label className={settingsStyles.checkboxRow}>
             <input type="checkbox" checked={form.cookie_consent_reopen_button}
               onChange={(event) => set('cookie_consent_reopen_button', event.target.checked)} />
-            Show a small &ldquo;Cookie settings&rdquo; button after the visitor has chosen
+            Show a floating &ldquo;Cookie settings&rdquo; button after the visitor has chosen
           </label>
           <span className={settingsStyles.help}>
-            Changing a choice should be as easy as making it. If you switch the button off, put a link to <code>{cookieSettingsHash}</code>{' '}
-            in your footer or menu instead; it opens the same dialog.
+            Changing a choice should be as easy as making it. With the button off, visitors get a small link above the footer and
+            signed-in people a Cookies tab on their dashboard. A link to <code>{cookieSettingsHash}</code> opens the same dialog.
           </span>
         </fieldset>
 

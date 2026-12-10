@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { normalizeThemeColors, themeColorCss } from './themeColors.js';
 import { describeDbError, client } from './db';
 import { sanitizeTrackingHtml } from './scriptSanitizer.js';
 
@@ -15,6 +16,9 @@ import { sanitizeTrackingHtml } from './scriptSanitizer.js';
  */
 
 export const themeMigration = 'supabase/schema.sql';
+
+/** Hex colours by id (themeColors.js). An id that is absent keeps the theme default. */
+export type ThemeColors = Record<string, string>;
 
 export type ThemeAreaId = 'header' | 'footer' | 'sidebar' | 'comments' | 'index';
 
@@ -305,6 +309,7 @@ export interface ThemeLayout {
   sidebar: AreaLayout<SidebarOptions>;
   comments: AreaLayout<CommentsOptions>;
   index: AreaLayout<IndexOptions>;
+  colors: ThemeColors;
 }
 
 export type AnyAreaLayout = ThemeLayout[ThemeAreaId];
@@ -392,7 +397,7 @@ export const defaultAreaLayout = (area: ThemeAreaId): AnyAreaLayout => {
     case 'index':
     default:
       return {
-        containers: [{ id: 'main', blocks: [block('default-hero', 'hero'), block('default-posts-feed', 'posts-feed')] }],
+        containers: [{ id: 'main', blocks: [block('default-hero', 'hero'), block('default-posts-feed', 'posts-feed'), block('default-posts-pagination', 'posts-pagination')] }],
         options: { sidebar_position: 'right', pagination_style: 'numbered' },
       };
   }
@@ -405,6 +410,7 @@ export const defaultLayout = (): ThemeLayout => ({
   sidebar: defaultAreaLayout('sidebar') as ThemeLayout['sidebar'],
   comments: defaultAreaLayout('comments') as ThemeLayout['comments'],
   index: defaultAreaLayout('index') as ThemeLayout['index'],
+  colors: {},
 });
 
 // Normalisation ----------------------------------------------------------------------------
@@ -555,6 +561,7 @@ export const normalizeLayout = (raw: unknown, problems: string[] = []): ThemeLay
     sidebar: normalizeArea('sidebar', source.sidebar, problems) as ThemeLayout['sidebar'],
     comments: normalizeArea('comments', source.comments, problems) as ThemeLayout['comments'],
     index: normalizeArea('index', source.index, problems) as ThemeLayout['index'],
+    colors: normalizeThemeColors(source.colors),
   };
 };
 
@@ -708,8 +715,9 @@ const themeToRow = (theme: ThemeSettings) => ({
 });
 
 /** The stylesheet written into the page. server/seo.mjs concatenates the same two columns. */
-export const themeStylesheet = (theme: Pick<ThemeSettings, 'custom_css' | 'custom_comments_css'>) =>
-  [theme.custom_css, theme.custom_comments_css].filter((part) => part.trim()).join('\n\n');
+export const themeStylesheet = (theme: Pick<ThemeSettings, 'custom_css' | 'custom_comments_css' | 'layout'>) =>
+  // Colours first, so Custom CSS can still override them.
+  [themeColorCss(theme.layout.colors), theme.custom_css, theme.custom_comments_css].filter((part) => part.trim()).join('\n\n');
 
 const isMissingTable = (message: string) => /PGRST205|42P01|schema cache|does not exist/i.test(message);
 

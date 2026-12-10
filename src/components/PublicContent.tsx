@@ -79,13 +79,17 @@ export default function PublicContent({ slug, pageId, onReconfigure, fallback }:
         setSettings(settings);
         setSiteTitle(rwp.filters.apply('rwp_site_title', settings.site_title));
         setExcerptLength(settings.excerpt_length);
-        applyMeta(buildMeta(loaded && !loaded.is_site_template ? loaded : null, {
+        const shown = loaded && !loaded.is_site_template ? loaded : null;
+        const meta = buildMeta(shown, {
           siteTitle: settings.site_title,
           siteTagline: settings.site_tagline,
           siteIcon: settings.site_icon,
           origin: window.location.origin,
           keywordsEnabled: app.seo.meta_keywords_enabled,
-        }));
+        });
+        // The host answers every address with HTTP 200, so a missing page asks not to be indexed and
+        // names no canonical (it would be the homepage's).
+        applyMeta(shown || fallback ? meta : { ...meta, title: `Page not found — ${settings.site_title}`, description: '', ogDescription: '', canonical: '', noindex: true });
         if (menuOption?.option_value) {
           try {
             const parsed = JSON.parse(menuOption.option_value);

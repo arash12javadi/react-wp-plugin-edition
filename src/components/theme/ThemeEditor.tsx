@@ -17,6 +17,7 @@ import {
 } from './themeEditorState';
 import settingsStyles from '../SiteSettings.module.css';
 import styles from './ThemeEditor.module.css';
+import ColorPanel from './ColorPanel';
 
 /**
  * Appearance → Theme Editor. One draft covers every tab, so switching tabs keeps unsaved work and
@@ -76,8 +77,12 @@ const validateField = (definition: CodeFieldDefinition, value: string): CodeIssu
 
 const editorTabs: Array<{ id: EditorTab; label: string }> = [
   ...themeAreaIds.map((id) => ({ id, label: themeAreaLabels[id] })),
+  { id: 'colors', label: 'Colors' },
   { id: 'css', label: 'Custom CSS & Code' },
 ];
+
+const tabLabel = (id: EditorTab) => editorTabs.find((item) => item.id === id)!.label;
+const isArea = (id: EditorTab): id is ThemeAreaId => id !== 'colors' && id !== 'css';
 
 const isEditorTab = (value: string | null): value is EditorTab => editorTabs.some((tab) => tab.id === value);
 
@@ -309,7 +314,8 @@ export default function ThemeEditor() {
   const reset = () => {
     const parts = tab === 'css'
       ? 'Custom CSS'
-      : [`the ${themeAreaLabels[tab]} layout`, ...tabCodeFields[tab].map((field) => codeFields[field].label)].join(', ');
+      : tab === 'colors' ? 'all colors'
+        : [`the ${themeAreaLabels[tab]} layout`, ...tabCodeFields[tab].map((field) => codeFields[field].label)].join(', ');
     if (!window.confirm(`Reset ${parts} to the theme default? You can undo this, and nothing changes on the site until you save.`)) return;
     dispatch({ type: 'resetTab', tab });
     setChecked((current) => ({ ...current, [tab]: null }));
@@ -328,12 +334,12 @@ export default function ThemeEditor() {
     tabCodeFields[tab].forEach((field) => {
       validateField(codeFields[field], draft[field]).forEach((issue) => found.push({ ...issue, message: `${codeFields[field].label}: ${issue.message}` }));
     });
-    if (tab !== 'css' && jsonErrors[tab]) found.push({ level: 'error', message: `Layout JSON: ${jsonErrors[tab]}` });
+    if (isArea(tab) && jsonErrors[tab]) found.push({ level: 'error', message: `Layout JSON: ${jsonErrors[tab]}` });
     setChecked((current) => ({ ...current, [tab]: found }));
   };
 
-  const area: ThemeAreaId | null = tab === 'css' ? null : tab;
-  const mode = area ? modes[area] : 'code';
+  const area: ThemeAreaId | null = isArea(tab) ? tab : null;
+  const mode = area ? modes[area] : tab === 'css' ? 'code' : null;
   const tabResult = checked[tab];
 
   const renderCodeField = (field: ThemeCodeField) => {
@@ -369,7 +375,7 @@ export default function ThemeEditor() {
           <button type="button" className={settingsStyles.secondaryButton} onClick={() => dispatch({ type: 'undo' })} disabled={!state.past.length} title="Ctrl+Z">Undo</button>
           <button type="button" className={settingsStyles.secondaryButton} onClick={() => dispatch({ type: 'redo' })} disabled={!state.future.length} title="Ctrl+Shift+Z">Redo</button>
           <button type="button" className={settingsStyles.secondaryButton} onClick={reset}>
-            Reset {tab === 'css' ? 'Custom CSS' : themeAreaLabels[tab]} to theme default
+            Reset {tab === 'css' ? 'Custom CSS' : tabLabel(tab)} to theme default
           </button>
           <button type="button" className={settingsStyles.secondaryButton} onClick={openPreview}
             title="Opens the site in another tab with your unsaved changes, updating as you edit. Only you see it.">
@@ -405,9 +411,9 @@ export default function ThemeEditor() {
             {[...new Set(saveIssues.map((issue) => issue.tab))].map((issueTab) => (
               <button key={issueTab} type="button" className={styles.smallButton} onClick={() => {
                 setTab(issueTab);
-                if (issueTab !== 'css') setModes((current) => ({ ...current, [issueTab]: 'code' }));
+                if (isArea(issueTab)) setModes((current) => ({ ...current, [issueTab]: 'code' }));
               }}>
-                Open {issueTab === 'css' ? 'Custom CSS & Code' : themeAreaLabels[issueTab]}
+                Open {tabLabel(issueTab)}
               </button>
             ))}
           </div>
@@ -440,6 +446,8 @@ export default function ThemeEditor() {
             )}
           </div>
         )}
+
+        {tab === 'colors' && <ColorPanel colors={draft.layout.colors} dispatch={dispatch} />}
 
         {area && mode === 'visual' && (
           <>

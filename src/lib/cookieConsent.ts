@@ -57,7 +57,10 @@ export interface CookieConsentSettings {
   cookie_consent_days: number;
   /** Raise it to ask every visitor again, for example after adding an analytics tool. */
   cookie_consent_version: number;
-  /** A small "Cookie settings" button after the choice, so it can be changed as easily as it was made. */
+  /**
+   * A floating "Cookie settings" button after the choice. Off: visitors get a text link above the footer
+   * and signed-in people the dashboard's Cookies tab, so a choice can always be changed.
+   */
   cookie_consent_reopen_button: boolean;
   cookie_consent_respect_gpc: boolean;
 }
@@ -81,7 +84,7 @@ export const defaultCookieConsentSettings: CookieConsentSettings = {
   cookie_consent_scripts_category: 'analytics',
   cookie_consent_days: 180,
   cookie_consent_version: 1,
-  cookie_consent_reopen_button: true,
+  cookie_consent_reopen_button: false,
   cookie_consent_respect_gpc: true,
 };
 

@@ -3,7 +3,7 @@
   place-items: center;
   min-height: 100vh;
   padding: 32px 20px;
-  background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+  background: var(--rwpc-background, linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%));
 }
 
 .card {
@@ -12,14 +12,14 @@
   gap: 15px;
   width: min(100%, 420px);
   padding: 34px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
   border-radius: 12px;
-  background: #fff;
+  background: var(--rwpc-surface, #fff);
   box-shadow: 0 18px 45px rgb(15 23 42 / 10%);
 }
 
 .brand {
-  color: #4f46e5;
+  color: var(--rwpc-primary, #4f46e5);
   font-size: 0.86rem;
   font-weight: 700;
   text-decoration: none;
@@ -28,7 +28,7 @@
 .card h1,
 .card h2 {
   margin: 0;
-  color: #111827;
+  color: var(--rwpc-heading, #111827);
   font-size: 1.5rem;
 }
 
@@ -46,7 +46,7 @@
 
 .subtitle {
   margin: -8px 0 4px;
-  color: #64748b;
+  color: var(--rwpc-muted, #64748b);
   font-size: 0.88rem;
 }
 
@@ -54,7 +54,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  color: #334155;
+  color: var(--rwpc-text, #334155);
   font-size: 0.82rem;
   font-weight: 700;
 }
@@ -75,12 +75,12 @@
 .card input {
   box-sizing: border-box;
   width: 100%;
-  border: 1px solid #dbe1ea;
+  border: 1px solid var(--rwpc-border, #dbe1ea);
   border-radius: 7px;
   padding: 11px 12px;
   outline: 0;
-  color: #1e293b;
-  background: #fff;
+  color: var(--rwpc-text, #1e293b);
+  background: var(--rwpc-surface, #fff);
   font: inherit;
   font-size: 0.9rem;
   font-weight: 400;
@@ -96,8 +96,8 @@
   border: 0;
   border-radius: 7px;
   padding: 12px 16px;
-  color: #fff;
-  background: #4f46e5;
+  color: var(--rwpc-button-text, #fff);
+  background: var(--rwpc-button-bg, #4f46e5);
   cursor: pointer;
   font: inherit;
   font-size: 0.92rem;
@@ -105,7 +105,7 @@
 }
 
 .primary:hover:not(:disabled) {
-  background: #4338ca;
+  background: var(--rwpc-button-hover, #4338ca);
 }
 
 .primary:disabled {
@@ -117,7 +117,7 @@
   align-self: flex-start;
   border: 0;
   padding: 0;
-  color: #4f46e5;
+  color: var(--rwpc-primary, #4f46e5);
   background: none;
   cursor: pointer;
   font: inherit;
@@ -152,11 +152,11 @@
   gap: 10px;
   align-items: center;
   justify-content: center;
-  border: 1px solid #dbe1ea;
+  border: 1px solid var(--rwpc-border, #dbe1ea);
   border-radius: 7px;
   padding: 11px 14px;
-  color: #1f2937;
-  background: #fff;
+  color: var(--rwpc-text, #1f2937);
+  background: var(--rwpc-surface, #fff);
   cursor: pointer;
   font: inherit;
   font-size: 0.88rem;
@@ -195,14 +195,14 @@
 
 .switch {
   margin: 6px 0 0;
-  color: #64748b;
+  color: var(--rwpc-muted, #64748b);
   font-size: 0.85rem;
   text-align: center;
 }
 
 .switch a,
 .altLink {
-  color: #4f46e5;
+  color: var(--rwpc-primary, #4f46e5);
   font-weight: 700;
 }
 
@@ -226,5 +226,5 @@
 }
 
 .muted {
-  color: #64748b;
+  color: var(--rwpc-muted, #64748b);
 }

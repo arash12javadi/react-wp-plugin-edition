@@ -1,12 +1,12 @@
 .section {
   margin-top: 56px;
   padding-top: 32px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--rwpc-border, #e5e7eb);
 }
 
 .section h2 {
   margin: 0 0 20px;
-  color: #111827;
+  color: var(--rwpc-heading, #111827);
   font-size: 1.4rem;
 }
 
@@ -26,9 +26,9 @@
 .body,
 .bodyPending {
   padding: 16px 18px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
   border-radius: 9px;
-  background: #fff;
+  background: var(--rwpc-surface, #fff);
 }
 
 .bodyPending {
@@ -62,12 +62,12 @@
 }
 
 .author {
-  color: #111827;
+  color: var(--rwpc-heading, #111827);
   font-weight: 700;
 }
 
 .date {
-  color: #94a3b8;
+  color: var(--rwpc-muted, #94a3b8);
   font-size: 0.8rem;
 }
 
@@ -82,7 +82,7 @@
 
 .content {
   margin: 0 0 10px;
-  color: #374151;
+  color: var(--rwpc-text, #374151);
   line-height: 1.65;
   white-space: pre-wrap;
 }
@@ -95,7 +95,7 @@
 .actions button {
   border: 0;
   padding: 0;
-  color: #4f46e5;
+  color: var(--rwpc-primary, #4f46e5);
   background: none;
   cursor: pointer;
   font: inherit;
@@ -116,12 +116,12 @@
 .form textarea {
   box-sizing: border-box;
   width: 100%;
-  border: 1px solid #dbe1ea;
+  border: 1px solid var(--rwpc-border, #dbe1ea);
   border-radius: 8px;
   padding: 12px 14px;
   outline: 0;
-  color: #1e293b;
-  background: #fff;
+  color: var(--rwpc-text, #1e293b);
+  background: var(--rwpc-surface, #fff);
   font: inherit;
   font-size: 0.92rem;
   resize: vertical;
@@ -150,8 +150,8 @@
 
 .primary {
   border: 0;
-  color: #fff;
-  background: #4f46e5;
+  color: var(--rwpc-button-text, #fff);
+  background: var(--rwpc-button-bg, #4f46e5);
 }
 
 .primary:disabled {
@@ -160,23 +160,23 @@
 }
 
 .secondary {
-  border: 1px solid #dbe1ea;
-  color: #334155;
-  background: #fff;
+  border: 1px solid var(--rwpc-border, #dbe1ea);
+  color: var(--rwpc-text, #334155);
+  background: var(--rwpc-surface, #fff);
 }
 
 .closed,
 .signIn {
   padding: 14px 16px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
   border-radius: 8px;
-  color: #64748b;
-  background: #f8fafc;
+  color: var(--rwpc-muted, #64748b);
+  background: var(--rwpc-surface, #f8fafc);
   font-size: 0.9rem;
 }
 
 .signIn a {
-  color: #4f46e5;
+  color: var(--rwpc-primary, #4f46e5);
   font-weight: 700;
 }
 

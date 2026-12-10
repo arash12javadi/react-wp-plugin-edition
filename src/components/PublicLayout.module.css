@@ -4,10 +4,17 @@
  * Anything that must NOT mirror — a user's explicit "align left", media — stays physical.
  */
 
+.body {
+  flex: 1 0 auto;
+}
+
 .site {
+  display: flex;
+  flex-direction: column;
   min-height: 100vh;
-  background: #f9fafb;
-  color: #374151;
+  min-height: 100dvh;
+  background: var(--rwpc-background, #f9fafb);
+  color: var(--rwpc-text, #374151);
   text-align: start;
   font-family: var(--rwp-font-family, system-ui, -apple-system, "Segoe UI", sans-serif);
 }
@@ -45,8 +52,8 @@
   gap: 24px;
   margin: 0 auto;
   padding: 14px 40px;
-  background: #fff;
-  border-bottom: 1px solid #e5e7eb;
+  background: var(--rwpc-header-bg, #fff);
+  border-bottom: 1px solid var(--rwpc-border, #e5e7eb);
 }
 
 /* Widths mirror the content containers in PublicHome.module.css. */
@@ -66,7 +73,7 @@
   gap: 32px;
   width: 100%;
   padding-top: 32px;
-  border-top: 1px solid #e5e7eb;
+  border-top: 1px solid var(--rwpc-border, #e5e7eb);
 }
 
 .brand {
@@ -74,7 +81,7 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  color: #111827;
+  color: var(--rwpc-header-text, #111827);
   text-decoration: none;
 }
 
@@ -96,7 +103,7 @@
 }
 
 .brandText span {
-  color: #6b7280;
+  color: var(--rwpc-header-text, #6b7280);
   font-size: .82rem;
 }
 
@@ -111,7 +118,7 @@
   display: block;
   padding: 9px 13px;
   border-radius: 8px;
-  color: #374151;
+  color: var(--rwpc-header-text, #374151);
   font-size: .94rem;
   font-weight: 500;
   line-height: 1.4;
@@ -142,12 +149,12 @@
   gap: 12px;
   margin-inline-start: 10px;
   padding-inline-start: 14px;
-  border-inline-start: 1px solid #e5e7eb;
+  border-inline-start: 1px solid var(--rwpc-border, #e5e7eb);
   white-space: nowrap;
 }
 
 .navAccount > a:first-child:not(:last-child) {
-  color: #374151;
+  color: var(--rwpc-header-text, #374151);
   font-size: .94rem;
   font-weight: 500;
   text-decoration: none;
@@ -165,9 +172,9 @@
   inset-inline-start: 0;
   min-width: 210px;
   padding: 6px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
   border-radius: 12px;
-  background: #fff;
+  background: var(--rwpc-header-bg, #fff);
   box-shadow: 0 16px 36px rgb(15 23 42 / 14%);
 }
 
@@ -178,7 +185,7 @@
 .submenu a {
   padding: 9px 12px;
   border-radius: 8px;
-  color: #374151;
+  color: var(--rwpc-header-text, #374151);
   font-size: .92rem;
   text-decoration: none;
   white-space: nowrap;
@@ -197,10 +204,10 @@
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid #e5e7eb;
+  border: 1px solid var(--rwpc-border, #e5e7eb);
   border-radius: 10px;
-  background: #fff;
-  color: #111827;
+  background: var(--rwpc-header-bg, #fff);
+  color: var(--rwpc-header-text, #111827);
   cursor: pointer;
 }
 
@@ -245,7 +252,7 @@
   gap: 20px;
   margin: 0 auto;
   padding: 30px 40px;
-  color: #6b7280;
+  color: var(--rwpc-footer-text, #6b7280);
   font-size: .82rem;
 }
 
@@ -279,7 +286,7 @@
     align-items: stretch;
     gap: 2px;
     padding: 10px 16px 16px;
-    background: #fff;
+    background: var(--rwpc-header-bg, #fff);
     border-bottom: 1px solid #e5e7eb;
     box-shadow: 0 18px 30px rgb(15 23 42 / 14%);
     text-align: start;

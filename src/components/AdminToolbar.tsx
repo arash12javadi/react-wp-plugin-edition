@@ -68,7 +68,7 @@ export default function AdminToolbar({
       <div className={styles.right}>
         <span className={styles.user}>{email || 'Administrator'} · {roleLabels[role]}</span>
         {view === 'site'
-          ? <a className={styles.editLink} href="/profile">Profile</a>
+          ? <a className={styles.editLink} href="/dashboard?tab=profile">Profile</a>
           : onProfile && <button type="button" onClick={onProfile}>Profile</button>}
         {onLogout && <button type="button" onClick={onLogout}>Log out</button>}
       </div>

@@ -915,10 +915,15 @@
     grid-template-columns: 220px minmax(0, 1fr);
   }
 
+  /* The settings sit below here, so a sticky block library would slide over them. */
+  .library,
   .inspector {
-    grid-column: 1 / -1;
     position: static;
     max-height: none;
+  }
+
+  .inspector {
+    grid-column: 1 / -1;
   }
 }
 
@@ -935,4 +940,100 @@
   .footerColumns {
     grid-template-columns: minmax(0, 1fr) !important;
   }
+}
+
+/* Colors tab ------------------------------------------------------------------------------ */
+
+.colorGroups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+.colorGroup {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #e5e7eb;
+  border-radius: 9px;
+  padding: 14px;
+  background: #fff;
+}
+
+.colorGroup legend {
+  padding: 0 4px;
+  color: #111827;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.colorField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  color: #334155;
+  font-size: 0.8rem;
+}
+
+.colorField input[type='text'] {
+  box-sizing: border-box;
+  flex: 1;
+  width: 0;
+  min-width: 0;
+  border: 1px solid #dbe1ea;
+  border-radius: 6px;
+  padding: 7px 9px;
+  font: inherit;
+}
+
+.colorWarnings {
+  margin: 12px 0 0;
+  border: 1px solid #fde68a;
+  border-radius: 9px;
+  padding: 10px 12px 10px 28px;
+  color: #92400e;
+  background: #fffbeb;
+  font-size: 0.82rem;
+}
+
+.presetList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.preset,
+.presetActive {
+  display: grid;
+  gap: 7px;
+  border: 1px solid #dbe1ea;
+  border-radius: 8px;
+  padding: 8px;
+  color: #1e293b;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: start;
+}
+
+.presetActive {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 2px #4f46e5;
+}
+
+.swatches {
+  display: flex;
+  overflow: hidden;
+  height: 22px;
+  border: 1px solid #e5e7eb;
+  border-radius: 5px;
+}
+
+.swatches span {
+  flex: 1;
 }

@@ -324,3 +324,35 @@
     flex-direction: column;
   }
 }
+
+/* Visitor link above the footer, and the dashboard's Cookies tab ------------------------------- */
+
+.rwp-cookie-link {
+  margin: 0;
+  padding: 8px 16px;
+  text-align: center;
+  font-size: 0.8rem;
+}
+
+.rwp-cookie-link button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.rwp-cookie-inline > .rwp-cookie.rwp-cookie--contained {
+  position: static;
+  width: 100%;
+  max-width: 720px;
+  max-height: none;
+  transform: none;
+}
+
+/* The dialog has its own background, so the site's heading colour must not reach its title. */
+.rwp-cookie .rwp-cookie__title {
+  color: inherit;
+}

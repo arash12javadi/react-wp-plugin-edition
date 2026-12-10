@@ -39,7 +39,7 @@ const get = async (config, path) => {
  * so the retry drops that one term rather than losing the sitemap entirely.
  */
 const fetchEntries = async (config) => {
-  const select = 'select=id,slug,updated_at,is_post,noindex&status=eq.published&order=updated_at.desc&limit=5000';
+  const select = 'select=id,slug,updated_at,is_post,noindex,category_id&status=eq.published&order=updated_at.desc&limit=5000';
   try {
     return await get(config, `pages?${select}&is_site_template=is.false`);
   } catch {
@@ -49,7 +49,7 @@ const fetchEntries = async (config) => {
 
 const fetchCategories = async (config) => {
   try {
-    return await get(config, 'categories?select=slug&order=slug.asc&limit=1000');
+    return await get(config, 'categories?select=id,slug&order=slug.asc&limit=1000');
   } catch {
     // A sitemap without category archives is still a useful sitemap.
     return [];
@@ -83,6 +83,8 @@ export async function buildSitemap(origin, config) {
 
   const published = (Array.isArray(entries) ? entries : []).filter((row) => row?.slug && row.noindex !== true);
   const newest = published[0]?.updated_at;
+  // An archive with no indexable post is an empty page: it stays out of the sitemap.
+  const used = new Set(published.filter((row) => row.is_post && row.category_id).map((row) => String(row.category_id)));
 
   const urls = [
     urlEntry(`${cleanOrigin}/`, newest, 'daily', '1.0'),
@@ -94,7 +96,7 @@ export async function buildSitemap(origin, config) {
       row.is_post ? '0.7' : '0.6',
     )),
     ...(Array.isArray(categories) ? categories : [])
-      .filter((row) => row?.slug)
+      .filter((row) => row?.slug && used.has(String(row.id)))
       .map((row) => urlEntry(`${cleanOrigin}/category/${row.slug}`, null, 'weekly', '0.4')),
   ];
 

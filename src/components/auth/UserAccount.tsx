@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { User } from '../../lib/db';
 import { client } from '../../lib/db';
 import { fetchProfile, type Profile } from '../../lib/profiles';
@@ -7,6 +7,8 @@ import { defaultSettings, loadSettings, type SiteSettings } from '../../lib/sett
 import { loginHref, signOutAndRedirect } from '../../lib/account';
 import { HookSlot, useApplyFilters } from '../../core/HookSlot';
 import { useAppSettings } from '../../lib/appSettings';
+import { getConsentState, subscribeConsent } from '../../lib/cookieConsent';
+import { CookieSettingsTab } from '../cookieConsent/CookieBanner';
 import ProfileManager from '../ProfileManager';
 import SavedCollections from '../engagement/SavedCollections';
 import FollowingFeed from '../engagement/FollowingFeed';
@@ -103,13 +105,17 @@ function DashboardView({ viewer, settings, title }: { viewer: Viewer; settings: 
   const { settings: appSettings } = useAppSettings();
   const showSaved = appSettings.engagement.show_save_global;
   const showFollowing = appSettings.engagement.show_follow_global;
+  const consent = useSyncExternalStore(subscribeConsent, getConsentState);
+  const showCookies = consent.loaded && consent.settings.cookie_consent_enabled;
   const pluginTabs = useApplyFilters<DashboardTabContribution[]>('user_dashboard_tabs', noTabs);
   const [tab, setTab] = useState<DashboardTab>(readTab);
   const pluginTab = pluginTabs.find((entry) => entry.id === tab);
   const activeTab = pluginTab ? tab
+    : tab === 'profile' ? 'profile'
     : tab === 'saved' && showSaved ? 'saved'
       : tab === 'following' && showFollowing ? 'following'
-        : 'overview';
+        : tab === 'cookies' && showCookies ? 'cookies'
+          : 'overview';
 
   // In the address bar, so "My saved collections" can be linked to (/dashboard?tab=saved).
   const choose = (next: DashboardTab) => {
@@ -121,9 +127,11 @@ function DashboardView({ viewer, settings, title }: { viewer: Viewer; settings: 
   };
   const tabs: Array<[DashboardTab, string]> = [
     ['overview', 'Overview'],
+    ['profile', 'Profile'],
     ...pluginTabs.map((entry) => [entry.id, entry.label] as [DashboardTab, string]),
     ...(showSaved ? [['saved', 'My saved collections'] as [DashboardTab, string]] : []),
     ...(showFollowing ? [['following', 'Following'] as [DashboardTab, string]] : []),
+    ...(showCookies ? [['cookies', 'Cookies'] as [DashboardTab, string]] : []),
   ];
 
   return (
@@ -141,24 +149,27 @@ function DashboardView({ viewer, settings, title }: { viewer: Viewer; settings: 
         </div>
       </header>
 
-      {tabs.length > 1 && (
-        <div className="rwp-user-dashboard-tabs" role="tablist" aria-label="Dashboard sections">
-          {tabs.map(([id, label]) => (
-            <button key={id} type="button" role="tab" id={`rwp-dashboard-tab-${id}`} aria-selected={activeTab === id}
-              aria-controls="rwp-dashboard-panel" className="rwp-user-dashboard-tab" onClick={() => choose(id)}>
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="rwp-user-dashboard-tabs" role="tablist" aria-label="Dashboard sections">
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" id={`rwp-dashboard-tab-${id}`} aria-selected={activeTab === id}
+            aria-controls="rwp-dashboard-panel" className="rwp-user-dashboard-tab" onClick={() => choose(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
 
       <div id="rwp-dashboard-panel" role="tabpanel" aria-labelledby={`rwp-dashboard-tab-${activeTab}`}>
         {pluginTab ? pluginTab.render(slotArgs)
+          : activeTab === 'profile' ? <ProfileManager role={role} embedded />
           : activeTab === 'saved' ? <SavedCollections />
           : activeTab === 'following' ? <FollowingFeed />
+          : activeTab === 'cookies' ? <CookieSettingsTab />
             : (
               <div className={`${styles.cards} rwp-user-dashboard-cards`}>
-                <DashboardCard href="/profile" title="Profile" text="Change your name, avatar, email or password." />
+                <button type="button" className={`${styles.card} rwp-user-dashboard-card`} onClick={() => choose('profile')}>
+                  <strong>Profile</strong>
+                  <span>Change your name, avatar, email or password.</span>
+                </button>
                 {canAccessAdmin(role) && <DashboardCard href="/admin" title="Admin dashboard" text="Write and manage content." />}
                 <HookSlot name="user_dashboard" args={slotArgs} />
                 <button type="button" className={styles.card} onClick={() => void signOutAndRedirect(settings)}>

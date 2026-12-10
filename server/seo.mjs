@@ -4,6 +4,7 @@
  */
 
 import { sanitizeTrackingHtml } from '../src/lib/scriptSanitizer.js';
+import { themeColorCss } from '../src/lib/themeColors.js';
 import { preloaderScriptTag } from '../src/lib/preloader.js';
 
 // Kept in step with src/lib/platform.ts (a .ts file the server does not import).
@@ -131,7 +132,7 @@ export async function renderDocumentInjections(pathname, origin, config) {
 // itself either, because there is nothing saved to inject.
 const readTheme = async (baseUrl, key) => {
   try {
-    const rows = await get(baseUrl, key, 'theme_settings?select=custom_header_code,custom_footer_code,custom_css,custom_comments_css&limit=1');
+    const rows = await get(baseUrl, key, 'theme_settings?select=custom_header_code,custom_footer_code,custom_css,custom_comments_css,layout_structure&limit=1');
     return Array.isArray(rows) ? rows[0] || null : null;
   } catch {
     return null;
@@ -141,7 +142,7 @@ const readTheme = async (baseUrl, key) => {
 /** Mirrors themeStylesheet and applyThemeDocument in the app. */
 const renderTheme = (theme) => {
   if (!theme) return { headEnd: '', bodyEnd: '' };
-  const css = [theme.custom_css, theme.custom_comments_css].filter((part) => String(part || '').trim()).join('\n\n');
+  const css = [themeColorCss(theme.layout_structure?.colors), theme.custom_css, theme.custom_comments_css].filter((part) => String(part || '').trim()).join('\n\n');
   // "</style" would end the element early and turn the rest of the CSS into page markup.
   const style = css ? `<style id="rwp-theme-css">${css.replace(/<\/(style)/gi, '<\\/$1')}</style>` : '';
   return {
@@ -160,7 +161,11 @@ async function renderSeoTags(pathname, origin, config, options, app) {
   try {
     const slug = pathname.replace(/^\/+|\/+$/g, '').replace(/^(posts|pages)\//, '');
     let page = null;
-    if (slug) {
+    const category = /^category\/([^/]+)$/.exec(slug)?.[1];
+    if (category) {
+      const rows = await get(baseUrl, key, `categories?slug=eq.${encodeURIComponent(decodeURIComponent(category))}&select=name,slug,description&limit=1`);
+      if (rows?.[0]) page = categoryAsPage(rows[0], options);
+    } else if (slug) {
       const rows = await get(baseUrl, key, `pages?slug=eq.${encodeURIComponent(slug)}&status=eq.published&limit=1`);
       page = rows?.[0] || null;
     } else if (options.home_page_id) {
@@ -173,6 +178,12 @@ async function renderSeoTags(pathname, origin, config, options, app) {
     return '';
   }
 }
+
+/** A category archive described the way `buildSeoTags` reads a page. */
+export const categoryAsPage = (category, options) => ({
+  title: category.name,
+  meta_description: category.description?.trim() || `Posts in ${category.name} on ${options.site_title || 'React-WP'}.`,
+});
 
 /** The meta tags for one page (`page` null: an address with no page of its own). `slug` '' is the homepage. */
 export function buildSeoTags({ page, slug, origin, options, app }) {

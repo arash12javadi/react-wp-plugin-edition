@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
-  acceptAll, consentCategories, cookieSettingsHash, getConsentState, rejectOptional, saveConsent, subscribeConsent,
+  acceptAll, consentCategories, cookieSettingsHash, getConsentState, openCookiePreferences, rejectOptional, saveConsent, subscribeConsent,
   type ConsentCategory, type ConsentChoice, type CookieConsentSettings,
 } from '../../lib/cookieConsent';
 import { loadCookieConsentSettings } from '../../lib/cookieConsentSettings';
@@ -223,6 +223,39 @@ export function CookieNotice({
   return dialog;
 }
 
+const nothingAllowed: ConsentChoice = { preferences: false, analytics: false, marketing: false };
+
+/** The way back to the choice for visitors without an account, when the floating button is off. */
+export function CookieFooterLink() {
+  const { settings, record, loaded } = useSyncExternalStore(subscribeConsent, getConsentState);
+  if (!loaded || !settings.cookie_consent_enabled || settings.cookie_consent_reopen_button || !record) return null;
+  return (
+    <p className="rwp-cookie-link">
+      <button type="button" onClick={openCookiePreferences}>Cookie settings</button>
+    </p>
+  );
+}
+
+/** Dashboard → Cookies: the same choices as the banner, on the page. */
+export function CookieSettingsTab() {
+  const { settings, record } = useSyncExternalStore(subscribeConsent, getConsentState);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => { void loadCookieConsentSettings(); }, []);
+  const finish = (action: Promise<unknown>) => { setSaved(false); void action.then(() => setSaved(true)); };
+  return (
+    <div className="rwp-cookie-inline">
+      <CookieNotice
+        settings={{ ...settings, cookie_consent_layout: 'box' }} initial={record?.choice ?? nothingAllowed}
+        dismissible={false} contained startOpen
+        onAcceptAll={() => finish(acceptAll())}
+        onRejectOptional={() => finish(rejectOptional())}
+        onSave={(choice) => finish(saveConsent(choice))}
+      />
+      <p role="status">{saved ? 'Your cookie choice is saved.' : ''}</p>
+    </div>
+  );
+}
+
 /**
  * The first-visit banner and the small button that reopens it (Settings → Cookies & Privacy).
  * Rendered once, by PublicLayout. Shows nothing while the settings are still being read, nothing
@@ -262,7 +295,7 @@ export default function CookieBanner() {
 
   if (!loaded || !settings.cookie_consent_enabled) return null;
 
-  const current: ConsentChoice = record?.choice ?? { preferences: false, analytics: false, marketing: false };
+  const current: ConsentChoice = record?.choice ?? nothingAllowed;
   const showNotice = needsChoice || reopened;
 
   const finish = (action: Promise<unknown>) => { void action.then(() => close()); };

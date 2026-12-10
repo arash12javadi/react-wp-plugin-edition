@@ -13,7 +13,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { configureSecuritySettings, refreshSecuritySettings, securitySettings } from './middleware/securitySettings.mjs';
-import { buildSeoTags, readSeoSettings } from './seo.mjs';
+import { buildSeoTags, categoryAsPage, readSeoSettings } from './seo.mjs';
 import { buildRobots, buildSitemap } from './sitemap.mjs';
 import { normalizeStaticPath, shellTemplateFor, staticFileFor } from './staticPages.mjs';
 
@@ -62,7 +62,8 @@ const withTags = (shell, tags) => {
 };
 
 /**
- * After `writeStaticPages`: one HTML file with its own meta tags per published page and post, over the
+ * After `writeStaticPages`: one HTML file with its own meta tags per published page, post and category
+ * archive, over the
  * static snapshot where there is one. Nothing here fails a build; returns the addresses written.
  */
 export async function writeSeoHeads({ distDir, config, origin, fetchImpl = globalThis.fetch }) {
@@ -70,6 +71,7 @@ export async function writeSeoHeads({ distDir, config, origin, fetchImpl = globa
   let rows;
   let options;
   let app;
+  let categories = [];
   try {
     const key = config.supabasePublishableKey;
     const base = `${String(config.supabaseUrl).replace(/\/+$/, '')}/rest/v1`;
@@ -80,6 +82,11 @@ export async function writeSeoHeads({ distDir, config, origin, fetchImpl = globa
     if (!response.ok) return [];
     rows = await response.json();
     ({ options, app } = await readSeoSettings(config, fetchImpl));
+    const listed = await fetchImpl(`${base}/categories?select=name,slug,description&limit=1000`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (listed.ok) categories = await listed.json();
   } catch {
     return [];
   }
@@ -91,6 +98,10 @@ export async function writeSeoHeads({ distDir, config, origin, fetchImpl = globa
     ...pages.map((page) => ({ address: normalizeStaticPath(`/${page.slug}`), page, slug: page.slug }))
       .filter((target) => target.address && target.address !== '/')
       .sort((a, b) => a.address.length - b.address.length),
+    ...(Array.isArray(categories) ? categories : [])
+      .filter((row) => row?.slug && row.name)
+      .map((row) => ({ address: normalizeStaticPath(`/category/${row.slug}`), page: categoryAsPage(row, options), slug: `category/${row.slug}` }))
+      .filter((target) => target.address),
   ];
   const shell = await readFile(path.join(distDir, shellTemplateFor(distDir)), 'utf8');
   const written = [];

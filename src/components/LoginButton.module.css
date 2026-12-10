@@ -3,8 +3,8 @@
   border: 0;
   border-radius: 6px;
   padding: 9px 16px;
-  color: #fff;
-  background: #4f46e5;
+  color: var(--rwpc-button-text, #fff);
+  background: var(--rwpc-button-bg, #4f46e5);
   cursor: pointer;
   font: inherit;
   font-size: 0.88rem;
@@ -14,14 +14,14 @@
 
 .button:hover,
 .button:focus-visible {
-  color: #fff;
-  background: #4338ca;
+  color: var(--rwpc-button-text, #fff);
+  background: var(--rwpc-button-hover, #4338ca);
 }
 
 .link {
   border: 0;
   padding: 0;
-  color: #2271b1;
+  color: var(--rwpc-primary, #2271b1);
   background: none;
   cursor: pointer;
   font: inherit;

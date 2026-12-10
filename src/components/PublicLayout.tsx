@@ -7,7 +7,7 @@ import { HookSlot } from '../core/HookSlot';
 import { firePublicViewEnd, firePublicViewStart, registerShutdownHook } from '../lib/rwp-api/lifecycle';
 import SiteTemplate from './SiteTemplate';
 import FloatingLoginButton from './floatingLogin/FloatingLoginButton';
-import CookieBanner from './cookieConsent/CookieBanner';
+import CookieBanner, { CookieFooterLink } from './cookieConsent/CookieBanner';
 import { canAccessAdmin, type UserRole } from '../lib/roles';
 import type { AdminToolbarMode, SiteBranding } from '../lib/settings';
 import type { DynamicMenuLink } from '../lib/dynamicMenu';
@@ -89,6 +89,8 @@ export default function PublicLayout({
   return (
     <ThemeChromeProvider value={chrome}>
       <div className={`${styles.site} rwp-site`}>
+        {/* Takes the spare height, so a short page still ends with the footer at the bottom. */}
+        <div className={styles.body}>
         {showToolbar && (
           <AdminToolbar
             email={adminEmail}
@@ -109,9 +111,14 @@ export default function PublicLayout({
         {showHeader && <SiteTemplate types={['header']} layoutWidth={layout} fallback={<ThemeHeader layoutWidth={layout} />} />}
         <HookSlot name="after_header" args={{ layout }} />
         {children}
+        </div>
+        <div>
         <HookSlot name="before_footer" args={{ layout }} />
+        {/* Above the footer, so the footer stays the last thing on the screen. */}
+        {!adminEmail && <CookieFooterLink />}
         {showFooter && <SiteTemplate types={['footer']} layoutWidth={layout} fallback={<ThemeFooter layoutWidth={layout} />} />}
         <HookSlot name="after_footer" args={{ layout }} />
+        </div>
         {/* Settings → Floating Login. Renders nothing when switched off or for someone signed in. */}
         <FloatingLoginButton />
         {/* Settings → Cookies & Privacy. The first-visit choice, and the button that reopens it. */}
