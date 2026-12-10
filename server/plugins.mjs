@@ -57,6 +57,7 @@ const loaded = await Promise.allSettled([
   import('../plugins/rwp-saas-installer/server.mjs'),
   import('../plugins/rwp-page-builder/server.mjs'),
   import('../plugins/rwp-shop/server.mjs'),
+  import('../plugins/rwp-static-pages/server.mjs'),
   import('../plugins/rwp-plugin-marketplace/server.mjs'),
   import('../plugins/rwp-developers/server.mjs'),
   import('../plugins/rwp-owner-vault/server.mjs'),

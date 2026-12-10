@@ -14,8 +14,16 @@
       "destination": "/api/index"
     },
     {
+      "source": "/robots.txt",
+      "destination": "/api/seo?file=robots"
+    },
+    {
+      "source": "/sitemap.xml",
+      "destination": "/api/seo?file=sitemap"
+    },
+    {
       "source": "/((?!api/).*)",
-      "destination": "/index.html"
+      "destination": "/__shell.html"
     }
   ],
   "headers": [

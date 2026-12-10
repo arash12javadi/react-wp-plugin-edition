@@ -263,6 +263,16 @@
   .rwpt-sidebar-sticky { position: static; }
 }
 
+.rwp-header .rwpt-block-header-actions:empty { display: none; }
+
+/* With the menu folded away (PublicLayout.module.css), the hamburger goes to the end of the header. */
+@media (max-width: 900px) {
+  .rwp-header .rwpt-block-primary-menu { order: 2; margin-inline-start: auto; }
+  .rwp-header .rwpt-zones-centered { display: flex; }
+  .rwp-header .rwpt-zone:has(> .rwpt-block-primary-menu) { order: 2; margin-inline-start: auto; }
+  .rwp-header .rwpt-zones { flex: 1; }
+}
+
 @media (min-width: 701px) {
   .rwpt-hide-desktop { display: none !important; }
 }

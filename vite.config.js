@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs'
+import path from 'node:path'
 import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv } from 'vite'
 import { publicConfig } from './server/config.mjs'
@@ -6,6 +8,8 @@ import { resolveSiteConfig } from './server/autoSetup.mjs'
 import { fillPublicCanonicalEnv } from './src/lib/envNames.js'
 import { resolveEdition } from './src/lib/pluginEdition.js'
 import { preloaderScriptTag } from './src/lib/preloader.js'
+import { writeStaticPages } from './server/staticPages.mjs'
+import { seoOrigin, writeSeoHeads } from './server/vercelSeo.mjs'
 import { generateScopedName } from './vite.cssModules.mjs'
 import { apiPort, devApiServer } from './vite.devApi.mjs'
 
@@ -215,6 +219,26 @@ export default defineConfig({
         // the page (`server.mjs`) writes the live value over it; the app refreshes each browser's copy.
         const preloader = await buildTimePreloader(config)
         return preloader ? withConfig.replace('</head>', () => `  ${preloader}\n  </head>`) : withConfig
+      },
+    },
+    // Static pages (plugins/rwp-static-pages): after a production build, dist/__shell.html (always — vercel.json
+    // answers every non-file address with it) and one finished HTML file per saved snapshot. A snapshot that
+    // cannot be read never fails the build; that page boots the ordinary way. See server/staticPages.mjs.
+    {
+      name: 'react-wp-static-pages',
+      apply: 'build',
+      async closeBundle() {
+        const outDir = path.resolve(process.cwd(), 'dist')
+        if (!existsSync(path.join(outDir, 'index.html'))) return
+        const config = publicConfig(await resolveSiteConfig())
+        const { written, skipped } = await writeStaticPages({ distDir: outDir, config })
+        if (written.length) console.log(`[static-pages] ${written.length} static page(s): ${written.join(', ')}`)
+        for (const item of skipped) console.warn(`[static-pages] ${item.path || '(no address)'} left out: ${item.reason}.`)
+        // Vercel only: a Node server writes these tags per request, so writing them here would double them.
+        if (process.env.VERCEL) {
+          const heads = await writeSeoHeads({ distDir: outDir, config, origin: seoOrigin(process.env) })
+          console.log(`[seo] meta tags written for ${heads.length} address(es).`)
+        }
       },
     },
     // The API server itself, so `npm run dev` is enough on its own. Which one is the site's choice —

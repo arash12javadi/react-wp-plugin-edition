@@ -42,9 +42,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 32px;
+  gap: 24px;
   margin: 0 auto;
-  padding: 32px 40px;
+  padding: 14px 40px;
   background: #fff;
   border-bottom: 1px solid #e5e7eb;
 }
@@ -103,18 +103,54 @@
 .nav {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 4px;
 }
 
-.nav a {
+.nav > a,
+.hasChildren > a {
+  display: block;
+  padding: 9px 13px;
+  border-radius: 8px;
   color: #374151;
-  font-size: .92rem;
+  font-size: .94rem;
+  font-weight: 500;
+  line-height: 1.4;
   text-decoration: none;
+  white-space: nowrap;
+  transition: background-color .15s, color .15s;
 }
 
-.nav a:hover,
-.nav a:focus-visible {
-  color: #2271b1;
+.nav > a:hover,
+.nav > a:focus-visible,
+.hasChildren > a:hover,
+.hasChildren > a:focus-visible {
+  background: #f1f5f9;
+  color: #111827;
+}
+
+.nav > a[aria-current='page'],
+.hasChildren > a[aria-current='page'] {
+  background: #eef2ff;
+  color: #3730a3;
+  font-weight: 600;
+}
+
+/* Register and Log in / Log out, as the last items of the menu. */
+.navAccount {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: 10px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid #e5e7eb;
+  white-space: nowrap;
+}
+
+.navAccount > a:first-child:not(:last-child) {
+  color: #374151;
+  font-size: .94rem;
+  font-weight: 500;
+  text-decoration: none;
 }
 
 .hasChildren {
@@ -127,12 +163,12 @@
   z-index: 5;
   top: 100%;
   inset-inline-start: 0;
-  min-width: 190px;
+  min-width: 210px;
   padding: 6px;
   border: 1px solid #e5e7eb;
-  border-radius: 8px;
+  border-radius: 12px;
   background: #fff;
-  box-shadow: 0 12px 30px rgb(17 24 39 / 12%);
+  box-shadow: 0 16px 36px rgb(15 23 42 / 14%);
 }
 
 .submenuOpen {
@@ -140,25 +176,66 @@
 }
 
 .submenu a {
-  padding: 9px 11px;
-  border-radius: 5px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  color: #374151;
+  font-size: .92rem;
+  text-decoration: none;
   white-space: nowrap;
 }
 
 .submenu a:hover,
 .submenu a:focus-visible {
   background: #f1f5f9;
+  color: #111827;
 }
 
 .menuButton {
   display: none;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
   background: #fff;
   color: #111827;
-  padding: 8px 11px;
   cursor: pointer;
 }
+
+.menuButton:hover {
+  background: #f1f5f9;
+}
+
+/* Three bars drawn from one element; they turn into a cross while the menu is open. */
+.menuIcon,
+.menuIcon::before,
+.menuIcon::after {
+  display: block;
+  width: 20px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  transition: transform .2s, background-color .2s;
+}
+
+.menuIcon {
+  position: relative;
+}
+
+.menuIcon::before,
+.menuIcon::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: 0;
+}
+
+.menuIcon::before { transform: translateY(-6px); }
+.menuIcon::after { transform: translateY(6px); }
+.menuButton[aria-expanded='true'] .menuIcon { background: transparent; }
+.menuButton[aria-expanded='true'] .menuIcon::before { transform: rotate(45deg); }
+.menuButton[aria-expanded='true'] .menuIcon::after { transform: rotate(-45deg); }
 
 .footer,
 .footerWide,
@@ -176,20 +253,18 @@
 .footerWide { max-width: 1440px; }
 .footerFull { max-width: none; }
 
-@media (max-width: 700px) {
-  .adminBar {
-    padding: 8px 20px;
-    font-size: .72rem;
-  }
+/* The menu folds into the hamburger earlier than the rest of the layout: a full menu needs the room. */
+@media (max-width: 900px) {
   .header,
   .headerWide,
   .headerFull {
     position: relative;
-    padding: 22px 20px;
+    gap: 12px;
+    padding: 12px 20px;
   }
 
   .menuButton {
-    display: block;
+    display: flex;
   }
 
   .nav {
@@ -197,35 +272,70 @@
     position: absolute;
     z-index: 2;
     top: 100%;
-    inset-inline: 20px;
+    inset-inline: 0;
+    max-height: calc(100vh - 90px);
+    overflow-y: auto;
     flex-direction: column;
     align-items: stretch;
-    gap: 0;
-    padding: 8px;
+    gap: 2px;
+    padding: 10px 16px 16px;
     background: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 8px;
-    box-shadow: 0 12px 30px rgba(17, 24, 39, .12);
+    border-bottom: 1px solid #e5e7eb;
+    box-shadow: 0 18px 30px rgb(15 23 42 / 14%);
+    text-align: start;
   }
 
   .navOpen {
     display: flex;
   }
 
-  .nav a {
-    padding: 11px 12px;
+  .nav > a,
+  .hasChildren > a {
+    padding: 12px 14px;
+    font-size: 1rem;
+    white-space: normal;
   }
 
   /* No hover on touch, so submenus stay expanded inline rather than as dropdowns. */
   .submenu {
     display: grid;
     position: static;
+    margin-inline-start: 14px;
     padding: 0;
-    padding-inline-start: 14px;
+    padding-inline-start: 8px;
     border: 0;
     border-inline-start: 2px solid #e5e7eb;
     border-radius: 0;
     box-shadow: none;
+  }
+
+  .submenu a {
+    white-space: normal;
+  }
+
+  .navAccount {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    margin: 10px 0 0;
+    padding: 14px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid #e5e7eb;
+    text-align: center;
+  }
+
+  .navAccount > * {
+    justify-content: center;
+    width: 100%;
+    box-sizing: border-box;
+    padding-block: 11px;
+  }
+}
+
+@media (max-width: 700px) {
+  .adminBar {
+    padding: 8px 20px;
+    font-size: .72rem;
   }
 
   .footer,
@@ -233,9 +343,5 @@
   .footerFull {
     flex-direction: column;
     padding: 24px 20px;
-  }
-
-  .authLinks {
-    padding: 10px 12px;
   }
 }

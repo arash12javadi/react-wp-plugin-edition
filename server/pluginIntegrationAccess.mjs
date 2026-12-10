@@ -17,7 +17,7 @@
  * `plugins/README.md` § "Reading the site's settings".
  */
 import {
-  DEPLOY_CONFIG_KEY, EMAIL_CONFIG_KEY, GITHUB_CONFIG_KEY, SAAS_INSTALLER_CONFIG_KEY,
+  DEPLOY_CONFIG_KEY, EMAIL_CONFIG_KEY, GITHUB_CONFIG_KEY, SAAS_INSTALLER_CONFIG_KEY, deployHookFrom,
 } from './integrationConfig.mjs';
 import { readIntegrationRows } from './integrationSettings.mjs';
 
@@ -55,6 +55,10 @@ export const PLUGIN_INTEGRATION_KEYS = Object.freeze({
   // Licence keys, renewal reminders and refund notices (20261130): the site's own email settings, read only through core
   // `resolveMailConfig` server-side; the older SMTP_* variables remain its fallback (plugins/rwp-plugin-marketplace/server/notify.mjs).
   'rwp-plugin-marketplace': Object.freeze([EMAIL_CONFIG_KEY]),
+  // The deploy hook only (20261209): "Publish now" on Static Pages starts a build so saved snapshots go live. The route
+  // POSTs the hook through core `triggerDeployHook` and never returns it, and only manage_options may call it
+  // (plugins/rwp-static-pages/server.mjs).
+  'rwp-static-pages': Object.freeze([DEPLOY_CONFIG_KEY]),
 });
 
 /** The rows `pluginId` declared, or none. Never the whole table. */
@@ -107,4 +111,28 @@ export async function readPluginIntegrationRows(pluginId, requested, options = {
   // Nothing to ask for: an empty read is not a failed one, so no query is opened for it.
   if (keys.length === 0) return { settings: {}, readable: true, source: 'unavailable', error: '' };
   return readIntegrationRows(keys, options);
+}
+
+/**
+ * What a plugin route may know about this deployment's rebuilds, so it never reads `process.env` itself
+ * (the package scan refuses a plugin that does). Same grant as any other row: a plugin without
+ * `deploy_config` gets the empty answer for the saved hook and `false` for the rest.
+ *
+ * `hook` is the saved one, to pass to `triggerDeployHook`; it is a secret and never goes in a response.
+ * `configured` also counts `VERCEL_DEPLOY_HOOK_URL`, as presence only.
+ *
+ * @param {string} pluginId
+ * @param {{url?: string, secretKey?: string}} [supabase]  the route's `ctx.supabase`
+ * @returns {Promise<{hook: string, configured: boolean, vercel: boolean}>}
+ */
+export async function readPluginDeployment(pluginId, supabase = {}, env = process.env || {}) {
+  if (!pluginIntegrationKeys(pluginId).includes(DEPLOY_CONFIG_KEY)) return { hook: '', configured: false, vercel: false };
+  // An unreadable row is not a failed request: the environment's hook still works.
+  const rows = await readPluginIntegrationRows(pluginId, [DEPLOY_CONFIG_KEY], {
+    supabaseUrl: String(supabase.url || '').trim(),
+    supabaseKey: String(supabase.secretKey || '').trim(),
+    env,
+  }).catch(() => ({ settings: {} }));
+  const hook = deployHookFrom(rows.settings?.[DEPLOY_CONFIG_KEY]);
+  return { hook, configured: Boolean(hook || String(env.VERCEL_DEPLOY_HOOK_URL || '').trim()), vercel: Boolean(env.VERCEL) };
 }

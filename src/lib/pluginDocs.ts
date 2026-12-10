@@ -434,7 +434,7 @@ export const pluginDocs: Record<string, PluginDoc> = {
       {
         title: 'Refunds',
         items: [
-          'A buyer asks the seller of a plugin for a refund from Dashboard → Purchases & refunds; the seller agrees or declines with a reason.',
+          'A buyer asks the seller of a plugin for a refund from Dashboard → My purchases; the seller agrees or declines with a reason.',
           'A buyer the seller declined can ask the marketplace owner to decide, under Marketplace → Refunds; the owner’s answer is final. The owner can also refund any sale.',
           'A card payment is refunded through Stripe as soon as a refund is approved; a crypto payment is sent back by hand and then recorded with its transaction hash.',
           'A full refund revokes the licence; a partial one keeps it unless the person approving chooses to end it.',
@@ -466,7 +466,7 @@ export const pluginDocs: Record<string, PluginDoc> = {
     publicRoutes: [
       { where: '/plugins', what: 'The storefront: search, categories, sorting, cards and pagination.' },
       { where: '/plugins/:slug', what: 'One plugin: description, rating and reviews, Pay in USDT, and the license activation form.' },
-      { where: '/dashboard → Purchases & refunds', what: 'A buyer’s purchases and refund requests, and a seller’s requests to answer.' },
+      { where: '/dashboard → My purchases', what: 'A buyer’s purchases and refund requests, and a seller’s requests to answer.' },
     ],
     shortcodes: [
       {

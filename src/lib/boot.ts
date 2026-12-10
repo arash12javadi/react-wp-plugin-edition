@@ -23,6 +23,7 @@
 import { describeDbError, resetClient, tryGetClient, type Client } from './db';
 import { isConfigured, resolveRuntimeConfig } from './runtime';
 import { AUTH_TOKEN_KEY } from './auth/token';
+import { isStaticCapture } from './staticSnapshot';
 import { isTransientDatabaseError } from './transientDatabaseError.js';
 
 /** How many times a failed read is retried before the failure is reported to the screen. */
@@ -145,6 +146,8 @@ export const waitForDatabaseApi = async (timeoutMs = 60000): Promise<boolean> =>
  */
 export function clearStoredSession(): string[] {
   const cleared: string[] = [];
+  // RWP Static Pages' snapshot frame never used the stored session, so it never drops it either.
+  if (isStaticCapture()) return cleared;
   try {
     // Downwards, because removing an entry shifts every index above it.
     for (let index = window.localStorage.length - 1; index >= 0; index -= 1) {

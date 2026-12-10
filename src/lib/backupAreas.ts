@@ -117,6 +117,14 @@ export const backupAreas: BackupArea[] = [
     plugin: 'rwp-payments-plus',
   },
   {
+    id: 'rwp-static-pages',
+    label: 'Static pages',
+    description: 'The saved snapshots of the pages chosen to open instantly, and which blocks load live.',
+    tables: ['rwp_static_pages'],
+    options: [],
+    plugin: 'rwp-static-pages',
+  },
+  {
     id: 'other',
     label: 'Other plugin data',
     description: 'Tables from any other plugin, and anything not listed above.',

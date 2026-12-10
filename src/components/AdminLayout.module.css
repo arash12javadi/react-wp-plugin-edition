@@ -44,6 +44,8 @@
 
 .brand {
   display: flex;
+  /* The sidebar is a column that scrolls: without this the box is squashed and clips the logo. */
+  flex: 0 0 auto;
   align-items: center;
   gap: 11px;
   color: #fff;

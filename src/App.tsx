@@ -14,6 +14,7 @@ import { installDefaultContent } from './lib/defaultContent';
 import { pageViewLink } from './lib/contentBulk';
 import { accountPageByPath, accountTarget, signOutAndRedirect, type AccountPageKey } from './lib/account';
 import { syncPreloader } from './lib/preloaderClient';
+import { isStaticCapture } from './lib/staticSnapshot';
 import { startSessionGovernor } from './lib/session';
 import { useCurrentProfile } from './lib/profiles';
 import { defaultActivePluginIds, fetchPluginLicenseReport, isCommercialPlugin } from './lib/pluginLicense';
@@ -667,7 +668,8 @@ export default function App() {
         // The tracking tags wait for the visitor's yes when Settings → Cookies & Privacy says so
         // (server/seo.mjs then leaves them out of the HTML too). Not awaited: the banner's own read
         // of the settings must not hold up the first render.
-        void loadCookieConsentSettings().then((consent) => {
+        // Not in RWP Static Pages' snapshot frame: taking a snapshot is not a visit.
+        if (!isStaticCapture()) void loadCookieConsentSettings().then((consent) => {
           whenConsented(consent.cookie_consent_enabled ? consent.cookie_consent_scripts_category : 'none', () => injectTrackingScripts(settings.seo));
         });
         // Loaded before the first render so the saved layout does not flash in after the default one.

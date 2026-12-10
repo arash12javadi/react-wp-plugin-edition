@@ -61,6 +61,8 @@ const buildMarkup = (html: string): { markup: string; nodes: ReactNode[] } => {
       if (match.index > cursor) fragment.appendChild(document.createTextNode(value.slice(cursor, match.index)));
       const host = document.createElement('span');
       host.setAttribute('data-rwp-sc', String(nodes.length));
+      // Which shortcode it is, for RWP Static Pages' block list (plugins/rwp-static-pages/lib/capture.ts).
+      host.setAttribute('data-rwp-sc-name', shortcode.name);
       nodes.push(shortcode.render(parseAttributes(match[2])));
       fragment.appendChild(host);
       cursor = match.index + match[0].length;

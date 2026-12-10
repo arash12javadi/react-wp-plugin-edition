@@ -9,6 +9,7 @@ import type { DBAdapter } from '../DBAdapter';
 import type { DbFilter, DbRow, DbValue, HealthResult } from '../types';
 import type { RuntimeConfig } from '../../runtime';
 import { describeDbError } from '../errors';
+import { isStaticCapture } from '../../staticSnapshot';
 
 const missingRelation = (message: string): boolean =>
   /schema cache|does not exist|PGRST205|42P01/i.test(message);
@@ -41,7 +42,11 @@ export class SupabaseAdapter implements DBAdapter {
     this.baseUrl = config.supabaseUrl.replace(/\/$/, '');
     this.timeoutMs = config.connectionTimeoutMs ?? 10000;
     this.client = createClient(this.baseUrl, config.supabasePublishableKey, {
-      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      // RWP Static Pages' snapshot frame renders as an anonymous visitor: its own empty, in-memory session
+      // store, so the administrator's stored session is neither read nor changed (src/lib/staticSnapshot.ts).
+      auth: isStaticCapture()
+        ? { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false, storageKey: 'rwp-static-capture' }
+        : { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     });
   }
 

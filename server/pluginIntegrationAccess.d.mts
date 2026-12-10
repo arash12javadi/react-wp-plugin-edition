@@ -32,3 +32,10 @@ export function readPluginIntegrationRows(
   requested: readonly string[],
   options?: IntegrationReadOptions,
 ): Promise<IntegrationRowsResult>;
+
+/** The deploy hook and deployment facts a granted plugin route may use. `hook` is a secret: never return it. */
+export function readPluginDeployment(
+  pluginId: string,
+  supabase?: { url?: string; secretKey?: string },
+  env?: Record<string, string | undefined>,
+): Promise<{ hook: string; configured: boolean; vercel: boolean }>;

@@ -17,9 +17,11 @@ import { app } from '../index';
 import { runSchemaUpdateOnStart } from '../schemaUpdate';
 import { ensureSiteInstalled, getRuntimeConfig, publicConfig, runStartupMigrations } from '../config';
 import { securityHeaders } from '../../../server/securityHeaders.mjs';
+import { htmlTemplateFor } from '../../../server/staticPages.mjs';
 
 const port = Number(process.env.PORT || 3000);
-const indexHtmlPath = resolve(process.cwd(), 'dist/index.html');
+const distDir = resolve(process.cwd(), 'dist');
+const indexHtmlPath = resolve(distDir, 'index.html');
 
 /**
  * Where on-disk uploads live, for `RWP_STORAGE=local` (or a `storage` row in `system_settings`).
@@ -36,8 +38,8 @@ const dataDir = resolve(process.cwd(), process.env.REACT_WP_DATA_DIR || 'data');
  * artifact, so without this a site that finishes the Setup Wizard after the build would keep loading
  * the stale `installed: false`. Reading it per request lets Step 5 -> Dashboard work with no rebuild.
  */
-async function renderIndexHtml(): Promise<string> {
-  const template = await readFile(indexHtmlPath, 'utf8');
+async function renderIndexHtml(file = indexHtmlPath): Promise<string> {
+  const template = await readFile(file, 'utf8');
   const injected = `window.__REACT_WP_CONFIG__=${JSON.stringify(publicConfig(await getRuntimeConfig()))};`;
   if (template.includes('window.__REACT_WP_CONFIG__=null;')) {
     return template.replace('window.__REACT_WP_CONFIG__=null;', injected);
@@ -45,9 +47,14 @@ async function renderIndexHtml(): Promise<string> {
   return template.replace(/window\.__REACT_WP_CONFIG__=[^;]*;/, injected);
 }
 
+/**
+ * The page's HTML file: `/` is index.html (the homepage's snapshot when RWP Static Pages made it static),
+ * a static page's own `dist/<path>/index.html`, otherwise the app shell (`server/staticPages.mjs`).
+ */
 const renderIndex = async (c: Context) => {
   try {
-    return c.html(await renderIndexHtml());
+    const pathname = new URL(c.req.url).pathname;
+    return c.html(await renderIndexHtml(resolve(distDir, pathname === '/' ? 'index.html' : htmlTemplateFor(distDir, pathname))));
   } catch {
     return c.text('dist/index.html is missing. Run "npm run build" before starting the server.', 500);
   }
@@ -94,8 +101,15 @@ full.use('/uploads/*', async (c, next) => {
 full.use('/uploads/*', serveStatic({ root: dataDir }));
 full.all('/uploads/*', (c) => c.text('Not found', 404));
 
-// 4. Static build assets (JS, CSS, images). Only ever reached when no API route matched.
-full.use('*', serveStatic({ root: './dist' }));
+// 4. Static build assets (JS, CSS, images). Only ever reached when no API route matched. A static page's
+//    address (RWP Static Pages wrote dist/<path>/index.html) skips this and goes to renderIndex below,
+//    which writes the live config into it as it does into the shell.
+const assets = serveStatic({ root: './dist' });
+full.use('*', async (c, next) => {
+  const pathname = new URL(c.req.url).pathname;
+  if (pathname !== '/' && htmlTemplateFor(distDir, pathname).endsWith('/index.html')) return next();
+  return assets(c, next);
+});
 
 // 5. SPA fallback for client-side routes (/admin, /login, ...).
 full.get('*', renderIndex);

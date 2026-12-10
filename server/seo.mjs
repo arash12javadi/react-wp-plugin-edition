@@ -21,8 +21,15 @@ const stripTags = (html) => String(html ?? '')
   .replace(/\s+/g, ' ')
   .trim();
 
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'", apos: "'", nbsp: ' ' };
+
+// For a description made from page content: no shortcodes, and entities decoded, or `&amp;` is escaped a
+// second time and shows as "&amp;" in search results. The result is always escaped again when written.
 const truncate = (text, words) => {
-  const parts = stripTags(text).split(' ').filter(Boolean);
+  const plain = stripTags(text)
+    .replace(/\[\/?rwp[\w-]*[^\]]*\]/gi, ' ')
+    .replace(/&(amp|lt|gt|quot|#39|apos|nbsp);/g, (_match, name) => ENTITIES[name]);
+  const parts = plain.split(/\s+/).filter(Boolean);
   return parts.length <= words ? parts.join(' ') : `${parts.slice(0, words).join(' ')}…`;
 };
 
@@ -50,6 +57,18 @@ const readAppSettings = (value) => {
     return {};
   }
 };
+
+/** The site-wide values `buildSeoTags` needs, for a caller that renders many pages (`vercelSeo.mjs`). */
+export async function readSeoSettings(config, fetchImpl = globalThis.fetch) {
+  const key = config.supabasePublishableKey;
+  const response = await fetchImpl(`${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/options?select=option_name,option_value&option_name=in.(site_title,site_tagline,site_description,site_icon,home_page_id,rwp_app_settings)`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) throw new Error(`options returned HTTP ${response.status}`);
+  const options = Object.fromEntries((await response.json()).map((row) => [row.option_name, row.option_value]));
+  return { options, app: readAppSettings(options.rwp_app_settings) };
+}
 
 /**
  * The admin and the page builder get no SEO tags or tracking scripts, but they still need the
@@ -139,9 +158,6 @@ async function renderSeoTags(pathname, origin, config, options, app) {
   const { supabaseUrl: baseUrl, supabasePublishableKey: key } = config;
 
   try {
-    const siteTitle = options.site_title || 'React-WP';
-    const tagline = options.site_tagline || options.site_description || '';
-
     const slug = pathname.replace(/^\/+|\/+$/g, '').replace(/^(posts|pages)\//, '');
     let page = null;
     if (slug) {
@@ -152,37 +168,42 @@ async function renderSeoTags(pathname, origin, config, options, app) {
       page = rows?.[0] || null;
     }
 
-    const cleanOrigin = origin.replace(/\/$/, '');
-    const title = page?.seo_title?.trim()
-      || (page?.title ? `${page.title} — ${siteTitle}` : siteTitle);
-    const description = page?.meta_description?.trim()
-      || page?.excerpt?.trim()
-      || (page?.content ? truncate(page.content, 30) : tagline);
-    const canonical = page?.canonical_url?.trim()
-      || (slug ? `${cleanOrigin}/${slug}` : cleanOrigin);
-    const image = page?.og_image?.trim() || options.site_icon || '';
-    const keywords = app.seo?.meta_keywords_enabled === true ? page?.meta_keywords?.trim() || '' : '';
-
-    const tags = [
-      `<title>${escapeHtml(title)}</title>`,
-      // Names the software, as WordPress does: a plain, true statement that search engines and site-survey tools read.
-      `<meta name="generator" content="${escapeHtml(PLATFORM_NAME)}">`,
-      description && `<meta name="description" content="${escapeHtml(description)}">`,
-      keywords && `<meta name="keywords" content="${escapeHtml(keywords)}">`,
-      page?.noindex && '<meta name="robots" content="noindex, nofollow">',
-      `<link rel="canonical" href="${escapeHtml(canonical)}">`,
-      `<meta property="og:site_name" content="${escapeHtml(siteTitle)}">`,
-      `<meta property="og:title" content="${escapeHtml(page?.og_title?.trim() || title)}">`,
-      description && `<meta property="og:description" content="${escapeHtml(page?.og_description?.trim() || description)}">`,
-      `<meta property="og:type" content="${page?.is_post ? 'article' : 'website'}">`,
-      `<meta property="og:url" content="${escapeHtml(canonical)}">`,
-      image && `<meta property="og:image" content="${escapeHtml(image)}">`,
-      `<meta name="twitter:card" content="${escapeHtml(page?.twitter_card || 'summary_large_image')}">`,
-      image && `<meta name="twitter:image" content="${escapeHtml(image)}">`,
-    ].filter(Boolean);
-
-    return tags.join('\n    ');
+    return buildSeoTags({ page, slug, origin, options, app });
   } catch {
     return '';
   }
+}
+
+/** The meta tags for one page (`page` null: an address with no page of its own). `slug` '' is the homepage. */
+export function buildSeoTags({ page, slug, origin, options, app }) {
+  const siteTitle = options.site_title || 'React-WP';
+  const tagline = options.site_tagline || options.site_description || '';
+  const cleanOrigin = origin.replace(/\/$/, '');
+  const title = page?.seo_title?.trim()
+    || (page?.title ? `${page.title} — ${siteTitle}` : siteTitle);
+  const description = page?.meta_description?.trim()
+    || page?.excerpt?.trim()
+    || (page?.content ? truncate(page.content, 30) : tagline);
+  const canonical = page?.canonical_url?.trim()
+    || (slug ? `${cleanOrigin}/${slug}` : cleanOrigin);
+  const image = page?.og_image?.trim() || options.site_icon || '';
+  const keywords = app.seo?.meta_keywords_enabled === true ? page?.meta_keywords?.trim() || '' : '';
+
+  return [
+    `<title>${escapeHtml(title)}</title>`,
+    // Names the software, as WordPress does: a plain, true statement that search engines and site-survey tools read.
+    `<meta name="generator" content="${escapeHtml(PLATFORM_NAME)}">`,
+    description && `<meta name="description" content="${escapeHtml(description)}">`,
+    keywords && `<meta name="keywords" content="${escapeHtml(keywords)}">`,
+    page?.noindex && '<meta name="robots" content="noindex, nofollow">',
+    `<link rel="canonical" href="${escapeHtml(canonical)}">`,
+    `<meta property="og:site_name" content="${escapeHtml(siteTitle)}">`,
+    `<meta property="og:title" content="${escapeHtml(page?.og_title?.trim() || title)}">`,
+    description && `<meta property="og:description" content="${escapeHtml(page?.og_description?.trim() || description)}">`,
+    `<meta property="og:type" content="${page?.is_post ? 'article' : 'website'}">`,
+    `<meta property="og:url" content="${escapeHtml(canonical)}">`,
+    image && `<meta property="og:image" content="${escapeHtml(image)}">`,
+    `<meta name="twitter:card" content="${escapeHtml(page?.twitter_card || 'summary_large_image')}">`,
+    image && `<meta name="twitter:image" content="${escapeHtml(image)}">`,
+  ].filter(Boolean).join('\n    ');
 }

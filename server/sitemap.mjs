@@ -39,7 +39,7 @@ const get = async (config, path) => {
  * so the retry drops that one term rather than losing the sitemap entirely.
  */
 const fetchEntries = async (config) => {
-  const select = 'select=slug,updated_at,is_post,noindex&status=eq.published&order=updated_at.desc&limit=5000';
+  const select = 'select=id,slug,updated_at,is_post,noindex&status=eq.published&order=updated_at.desc&limit=5000';
   try {
     return await get(config, `pages?${select}&is_site_template=is.false`);
   } catch {
@@ -86,7 +86,8 @@ export async function buildSitemap(origin, config) {
 
   const urls = [
     urlEntry(`${cleanOrigin}/`, newest, 'daily', '1.0'),
-    ...published.map((row) => urlEntry(
+    // The page chosen as the homepage is already listed as `/`: its own slug would list it twice.
+    ...published.filter((row) => String(row.id) !== String(settings.home_page_id || '')).map((row) => urlEntry(
       `${cleanOrigin}/${row.slug}`,
       row.updated_at,
       row.is_post ? 'weekly' : 'monthly',

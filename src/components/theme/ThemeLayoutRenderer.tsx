@@ -1,5 +1,5 @@
 import {
-  Component, createContext, useContext, useEffect, useState,
+  Component, createContext, useContext, useEffect, useId, useState,
   type CSSProperties, type ErrorInfo, type ReactNode,
 } from 'react';
 import LiveSearch from '../LiveSearch';
@@ -147,7 +147,7 @@ export function BlockFrame({ block, children, className = '' }: { block: ThemeBl
   };
   const label = getBlockDefinition(block.type)?.label || block.type;
   return (
-    <div className={classes} style={inline} data-rwpt-block={block.id}>
+    <div className={classes} style={inline} data-rwpt-block={block.id} data-rwpt-type={block.type}>
       {/* Keyed on the settings so a preview recovers as soon as the setting is fixed. */}
       <ThemeErrorBoundary key={JSON.stringify(block.settings)} label={label}>{children}</ThemeErrorBoundary>
     </div>
@@ -214,12 +214,47 @@ function useMenuLinks(menuId: string): ResolvedMenuLink[] {
   return resolveMenuLinks(menuId ? stored || [] : menuLinks, viewer, appSettings.menu.profile_url);
 }
 
+/**
+ * Set by the header when it has both a primary menu and the action buttons: Register and Log in / Log out
+ * then end that menu (and its hamburger panel) instead of sitting beside it.
+ */
+const HeaderAccountContext = createContext<{ menuId: string; actions: ThemeBlock } | null>(null);
+
+function useAccountLinks(block: ThemeBlock | undefined) {
+  const { signedIn, showAuthLinks, canRegister } = useThemeChrome();
+  const register = Boolean(block && showAuthLinks && block.settings.show_register && !signedIn && canRegister);
+  const login = Boolean(block && showAuthLinks && block.settings.show_login);
+  return { register, login };
+}
+
+function AccountLinks({ block }: { block: ThemeBlock }) {
+  const { register, login } = useAccountLinks(block);
+  if (!register && !login) return null;
+  const hidden = `${block.style.hide_mobile ? ' rwpt-hide-mobile' : ''}${block.style.hide_desktop ? ' rwpt-hide-desktop' : ''}`;
+  return (
+    <div className={`${layoutStyles.navAccount} rwp-nav-account${hidden}`}>
+      {register && <a href="/register">Register</a>}
+      {login && <LoginButton variant="button" />}
+    </div>
+  );
+}
+
+const isCurrentPage = (url: string) => {
+  try {
+    const target = new URL(url, window.location.origin);
+    const trim = (path: string) => path.replace(/\/+$/, '');
+    return !target.hash && target.origin === window.location.origin && trim(target.pathname) === trim(window.location.pathname);
+  } catch {
+    return false;
+  }
+};
+
 function NavItem({ link, onNavigate }: { link: ResolvedMenuLink; onNavigate: () => void }) {
   const [open, setOpen] = useState(false);
   const accessibleName = link.label ? undefined : link.name;
 
   if (!link.children?.length) {
-    return <a href={link.url} onClick={onNavigate} aria-label={accessibleName}><MenuLabel link={link} /></a>;
+    return <a href={link.url} onClick={onNavigate} aria-label={accessibleName} aria-current={isCurrentPage(link.url) ? 'page' : undefined}><MenuLabel link={link} /></a>;
   }
 
   return (
@@ -233,7 +268,7 @@ function NavItem({ link, onNavigate }: { link: ResolvedMenuLink; onNavigate: () 
         if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
       }}
     >
-      <a href={link.url} aria-haspopup="true" aria-expanded={open} onClick={onNavigate} aria-label={accessibleName}>
+      <a href={link.url} aria-haspopup="true" aria-expanded={open} aria-current={isCurrentPage(link.url) ? 'page' : undefined} onClick={onNavigate} aria-label={accessibleName}>
         <MenuLabel link={link} /> <span aria-hidden="true">▾</span>
       </a>
       <div className={`${layoutStyles.submenu} ${open ? layoutStyles.submenuOpen : ''}`}>
@@ -247,30 +282,42 @@ function NavItem({ link, onNavigate }: { link: ResolvedMenuLink; onNavigate: () 
   );
 }
 
-function PrimaryMenu({ menuId }: { menuId: string }) {
+function PrimaryMenu({ blockId, menuId }: { blockId: string; menuId: string }) {
   const [open, setOpen] = useState(false);
   const links = useMenuLinks(menuId);
+  const account = useContext(HeaderAccountContext);
+  const panelId = useId();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [open]);
+
   return (
     <>
-      <button type="button" className={layoutStyles.menuButton} aria-label="Toggle navigation" aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}>
-        <span aria-hidden="true">☰</span>
+      <button type="button" className={`${layoutStyles.menuButton} rwp-nav-toggle`} aria-label="Toggle navigation" aria-expanded={open}
+        aria-controls={panelId} onClick={() => setOpen((value) => !value)}>
+        <span className={layoutStyles.menuIcon} aria-hidden="true" />
       </button>
-      <nav className={`${layoutStyles.nav} ${open ? layoutStyles.navOpen : ''} rwp-nav`} aria-label="Primary navigation">
+      <nav id={panelId} className={`${layoutStyles.nav} ${open ? layoutStyles.navOpen : ''} rwp-nav`} aria-label="Primary navigation">
         {links.map((link) => <NavItem key={`${link.name}-${link.url}`} link={link} onNavigate={() => setOpen(false)} />)}
+        {account?.menuId === blockId && <AccountLinks block={account.actions} />}
       </nav>
     </>
   );
 }
 
 function HeaderActions({ block }: { block: ThemeBlock }) {
-  const { signedIn, showAuthLinks, canRegister } = useThemeChrome();
   const [, refresh] = useState(0);
+  const inMenu = useContext(HeaderAccountContext)?.actions.id === block.id;
+  const account = useAccountLinks(block);
   // Plugins register header items when they activate, which can be after the first render.
   useEffect(() => rwp.subscribe(() => refresh((value) => value + 1)), []);
   const items = block.settings.show_plugin_items ? rwp.getHeaderItems() : [];
-  const register = showAuthLinks && block.settings.show_register && !signedIn && canRegister;
-  const login = showAuthLinks && block.settings.show_login;
+  const register = !inMenu && account.register;
+  const login = !inMenu && account.login;
   // Layouts saved before the language switcher existed have no such setting, so it is opt-out,
   // not opt-in: otherwise every site with a saved theme would silently lose the switcher.
   // LanguageSwitcher itself renders nothing for a one-language site or when the setting is off.
@@ -366,7 +413,7 @@ export function ChromeBlock({ block, area, renderWidgetArea }: ChromeBlockProps)
 
   switch (block.type) {
     case 'site-logo': return <Brand />;
-    case 'primary-menu': return <PrimaryMenu menuId={text(settings.menu_id)} />;
+    case 'primary-menu': return <PrimaryMenu blockId={block.id} menuId={text(settings.menu_id)} />;
     case 'header-actions': return <HeaderActions block={block} />;
     case 'search': return <Titled area={area} title={text(settings.title)}><SearchBar block={block} /></Titled>;
     case 'social-icons': return <Titled area={area} title={text(settings.title)}><SocialLinks block={block} /></Titled>;
@@ -450,6 +497,10 @@ const widthClass = (layout: string | undefined, base: string, wide: string, full
 export function ThemeHeader({ layoutWidth }: { layoutWidth?: string }) {
   const { theme } = useTheme();
   const header = theme.layout.header;
+  const blocks = header.containers[0]?.blocks || [];
+  // A menu hidden on one screen size would take the account links with it, so it does not get them.
+  const menu = blocks.find((block) => block.type === 'primary-menu' && block.style.visible && !block.style.hide_mobile && !block.style.hide_desktop);
+  const actions = blocks.find((block) => block.type === 'header-actions' && block.style.visible);
   const classes = [
     widthClass(layoutWidth, layoutStyles.header, layoutStyles.headerWide, layoutStyles.headerFull),
     'rwp-header rwpt-row',
@@ -457,7 +508,9 @@ export function ThemeHeader({ layoutWidth }: { layoutWidth?: string }) {
   ].filter(Boolean).join(' ');
   return (
     <header className={classes}>
-      <RowBlocks area="header" blocks={header.containers[0]?.blocks || []} />
+      <HeaderAccountContext.Provider value={menu && actions ? { menuId: menu.id, actions } : null}>
+        <RowBlocks area="header" blocks={blocks} />
+      </HeaderAccountContext.Provider>
       <UnplacedAreaCode area="header" />
     </header>
   );

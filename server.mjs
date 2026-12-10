@@ -2,7 +2,7 @@
 import './server/env.mjs';
 import { createHmac, randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { access, readFile } from 'node:fs/promises';
+import { access, readFile, stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { publicConfig, writeConfig } from './server/config.mjs';
@@ -19,6 +19,7 @@ import { handleLicenseLinkRequest, ownsLicenseLinkPath } from './server/licenseL
 import { createSchemaUpdater, handleSchemaUpdateRequest, ownsSchemaUpdatePath } from './server/schemaRoutes.mjs';
 import { diskSources } from './server/schemaSources.mjs';
 import { renderDocumentInjections, renderEditorInjections } from './server/seo.mjs';
+import { htmlTemplateFor, shellTemplateFor, STATIC_SHELL_FILE } from './server/staticPages.mjs';
 import { handlePluginRequest, resolveOrigin } from './server/plugins.mjs';
 import { authorizePluginManager, deletePluginFolder, listPluginFolders, readActivePluginIds } from './server/pluginFiles.mjs';
 import { InstallError, installPlugin, MAX_ZIP_BYTES } from './server/pluginInstaller.mjs';
@@ -418,14 +419,18 @@ const renderIndex = async (request, filePath, seoPath, config) => {
  * view. A stale hit is served immediately and re-rendered after the response has been flushed
  * (`stale-while-revalidate`), so a page falling out of its TTL never makes a visitor wait.
  */
-const serveFile = async (request, response, pathname, seoPath = pathname, url = null, config = null) => {
-  const relative = pathname === '/' || pathname === '/admin' ? 'index.html' : pathname.slice(1);
+const serveFile = async (request, response, pathname, seoPath = pathname, url = null, config = null, template = null) => {
+  // `template` is a page's HTML file (server/staticPages.mjs: a static page's snapshot, or the app shell).
+  // `/admin` always gets the shell: index.html is the homepage's snapshot when the homepage is static.
+  const relative = template || (pathname === '/' ? 'index.html' : pathname === '/admin' ? shellTemplateFor(root) : pathname.slice(1));
   const filePath = path.resolve(root, relative);
   if (!filePath.startsWith(`${root}${path.sep}`)) return false;
   try {
     await access(filePath);
+    // A static page's folder (dist/about/) is not a file to stream: the SPA fallback renders its index.html.
+    if (!template && !(await stat(filePath)).isFile()) return false;
     const settings = securitySettings();
-    if (relative === 'index.html') {
+    if (template || relative === 'index.html' || relative === STATIC_SHELL_FILE) {
       const resolvedConfig = config ?? await currentConfig();
       const cacheable = url ? pageCacheKey(request, url, settings, publicSite(request)) : { cacheable: false, reason: 'no-url' };
       const lookup = cacheable.cacheable ? pageCacheLookup(cacheable.key, settings) : { state: 'off' };
@@ -1282,7 +1287,8 @@ const server = http.createServer(async (request, response) => {
     if (request.method === 'GET') {
       // SPA fallback: serve index.html but keep the real path so SEO tags match the route.
       // If even index.html is missing, say so — this used to leave the request hanging.
-      if (await serveFile(request, response, '/', url.pathname, url, config)) return;
+      // The page's own static file when RWP Static Pages wrote one, otherwise the app shell.
+      if (await serveFile(request, response, '/', url.pathname, url, config, htmlTemplateFor(root, url.pathname))) return;
       response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
       response.end('dist/index.html is missing. Run "npm run build" before starting the server.\n');
       return;

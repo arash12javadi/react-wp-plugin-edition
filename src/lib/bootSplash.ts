@@ -14,6 +14,8 @@
  * Purely presentational: nothing here decides when the app is ready.
  */
 
+import { revealStaticSnapshot } from './staticSnapshot';
+
 const OVERLAY_ID = 'rwp-boot';
 /** Matches the opacity transition on `.rwp-boot` in index.html, plus a frame or two of slack. */
 const FADE_MS = 400;
@@ -60,6 +62,9 @@ export function updateStaticSplash({ label, detail, progress }: BootSplashState)
 
 /** Fills the bar, fades the overlay out and removes it. Safe to call more than once. */
 export function finishStaticSplash(): void {
+  // On a static page the overlay is hidden behind the page's snapshot, and this is the moment the app
+  // takes over from it (src/lib/staticSnapshot.ts). A no-op everywhere else.
+  revealStaticSnapshot();
   const element = overlay();
   if (!element) return;
   element.style.setProperty('--rwp-boot-speed', '0.25s');
