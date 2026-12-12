@@ -7,6 +7,7 @@ import {
 import { loadPreloaderSettings, savePreloaderSettings, type PreloaderSettings } from '../../lib/preloaderClient';
 import styles from '../SiteSettings.module.css';
 import panel from './PreloaderPanel.module.css';
+import SettingInfo, { SettingLabel } from './SettingInfo';
 
 const MediaManager = lazy(() => import('../MediaManager'));
 
@@ -73,21 +74,21 @@ export default function PreloaderPanel() {
       <form className={styles.form} onSubmit={submit}>
         <label className={styles.checkboxRow}>
           <input type="checkbox" checked={form.enabled} onChange={(event) => set('enabled', event.target.checked)} />
-          Show a loading screen while the site starts
+          <SettingLabel id="loading-screen.enabled">Show a loading screen while the site starts</SettingLabel>
         </label>
         {!form.enabled && (
           <p className={styles.help}>Without one, visitors see an empty page for the moment it takes the site to start.</p>
         )}
 
         <label>
-          Where
+          <SettingLabel id="loading-screen.where">Where</SettingLabel>
           <select value={form.show_on} disabled={!form.enabled} onChange={(event) => set('show_on', event.target.value as PreloaderSettings['show_on'])}>
             {Object.entries(preloaderPlacements).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
           </select>
         </label>
 
         <fieldset className={styles.fieldset} disabled={!form.enabled}>
-          <legend>Animation</legend>
+          <legend>Animation <SettingInfo id="loading-screen.style" /></legend>
           <div className={panel.styles}>
             {Object.entries(preloaderStyles).map(([value, text]) => (
               <label key={value} className={`${panel.style} ${form.style === value ? panel.styleActive : ''}`}>
@@ -101,7 +102,7 @@ export default function PreloaderPanel() {
           {form.style === 'image' && (
             <>
               <label>
-                Image
+                <SettingLabel id="loading-screen.image">Image</SettingLabel>
                 <span className={styles.iconRow}>
                   {safePreloaderImage(imageDraft) && <img className={styles.iconPreview} src={safePreloaderImage(imageDraft)} alt="" />}
                   <input value={imageDraft} placeholder="https://… or /uploads/logo.svg" onChange={(event) => setImageDraft(event.target.value)} />
@@ -110,11 +111,11 @@ export default function PreloaderPanel() {
                 <span className={styles.help}>A logo, an animated GIF, SVG or WebP. Transparent images work best.</span>
               </label>
               <label>
-                Image size: {form.image_size}px
+                <SettingLabel id="loading-screen.image-size">Image size: {form.image_size}px</SettingLabel>
                 <input type="range" min={24} max={320} step={4} value={form.image_size} onChange={(event) => set('image_size', Number(event.target.value))} />
               </label>
               <label>
-                Image animation
+                <SettingLabel id="loading-screen.image-animation">Image animation</SettingLabel>
                 <select value={form.image_animation} onChange={(event) => set('image_animation', event.target.value as PreloaderSettings['image_animation'])}>
                   {Object.entries(preloaderImageAnimations).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
                 </select>
@@ -126,22 +127,22 @@ export default function PreloaderPanel() {
         <fieldset className={styles.fieldset} disabled={!form.enabled}>
           <legend>Text</legend>
           <label>
-            Name under the animation
+            <SettingLabel id="loading-screen.title">Name under the animation</SettingLabel>
             <input value={form.title} placeholder="Leave empty for none" onChange={(event) => set('title', event.target.value)} />
             <span className={styles.help}>“React-WP” shows the built-in two-colour name. Most sites put their own name here, or leave it empty.</span>
           </label>
           <label className={styles.checkboxRow}>
             <input type="checkbox" checked={form.show_status} onChange={(event) => set('show_status', event.target.checked)} />
-            Show what is loading (“Loading the page…”)
+            <SettingLabel id="loading-screen.label">Show what is loading (“Loading the page…”)</SettingLabel>
           </label>
           <label className={styles.checkboxRow}>
             <input type="checkbox" checked={form.show_progress} onChange={(event) => set('show_progress', event.target.checked)} />
-            Show the progress bar
+            <SettingLabel id="loading-screen.progress">Show the progress bar</SettingLabel>
           </label>
         </fieldset>
 
         <fieldset className={styles.fieldset} disabled={!form.enabled}>
-          <legend>Colours</legend>
+          <legend>Colours <SettingInfo id="loading-screen.colours" /></legend>
           {colourFields.map(([key, label, fallback, help]) => (
             <div key={key} className={panel.colour}>
               <label className={styles.checkboxRow}>
@@ -157,7 +158,7 @@ export default function PreloaderPanel() {
         <details className={styles.fieldset}>
           <summary>Custom CSS (advanced)</summary>
           <label>
-            CSS for the loading screen
+            <SettingLabel id="loading-screen.css">CSS for the loading screen</SettingLabel>
             <textarea rows={6} spellCheck={false} value={form.custom_css} placeholder={'.rwp-boot { background: linear-gradient(#fff, #eef2ff); }'}
               onChange={(event) => set('custom_css', event.target.value)} />
             <span className={styles.help}>

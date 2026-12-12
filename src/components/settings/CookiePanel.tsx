@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import settingsStyles from '../SiteSettings.module.css';
+import SettingInfo, { SettingLabel } from './SettingInfo';
 import { CookieNotice } from '../cookieConsent/CookieBanner';
 import {
   accentProblem, categoryLabels, consentCategories, defaultCookieConsentSettings, layoutLabels, modeLabels, policyUrlProblem,
@@ -114,40 +115,40 @@ export default function CookiePanel() {
           <label className={settingsStyles.checkboxRow}>
             <input type="checkbox" checked={form.cookie_consent_enabled}
               onChange={(event) => set('cookie_consent_enabled', event.target.checked)} />
-            Ask visitors about cookies on their first visit
+            <SettingLabel id="cookies.enabled">Ask visitors about cookies on their first visit</SettingLabel>
           </label>
           <span className={settingsStyles.help}>
             Off means everything optional runs for everyone and no banner is shown. Whether that is allowed depends on where your
             visitors are; this screen is a tool, not legal advice.
           </span>
           <label>
-            Approach
+            <SettingLabel id="cookies.mode">Approach</SettingLabel>
             <select value={form.cookie_consent_mode} onChange={(event) => set('cookie_consent_mode', event.target.value as ConsentMode)}>
               {Object.entries(modeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>
           <div className={styles.twoColumns}>
             <label>
-              Shape
+              <SettingLabel id="cookies.layout">Shape</SettingLabel>
               <select value={form.cookie_consent_layout} onChange={(event) => set('cookie_consent_layout', event.target.value as ConsentLayout)}>
                 {Object.entries(layoutLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label>
-              Position
+              <SettingLabel id="cookies.position">Position</SettingLabel>
               <select value={form.cookie_consent_position} disabled={form.cookie_consent_layout === 'modal'}
                 onChange={(event) => set('cookie_consent_position', event.target.value as ConsentPosition)}>
                 {Object.entries(positionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label>
-              Colours
+              <SettingLabel id="cookies.theme">Colours</SettingLabel>
               <select value={form.cookie_consent_theme} onChange={(event) => set('cookie_consent_theme', event.target.value as ConsentTheme)}>
                 {Object.entries(themeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label>
-              Button colour
+              <SettingLabel id="cookies.accent">Button colour</SettingLabel>
               <span className={styles.colorRow}>
                 <input type="color" aria-label="Pick the button colour"
                   value={accentError ? defaultCookieConsentSettings.cookie_consent_accent : form.cookie_consent_accent}
@@ -161,7 +162,7 @@ export default function CookiePanel() {
           <label className={settingsStyles.checkboxRow}>
             <input type="checkbox" checked={form.cookie_consent_reopen_button}
               onChange={(event) => set('cookie_consent_reopen_button', event.target.checked)} />
-            Show a floating &ldquo;Cookie settings&rdquo; button after the visitor has chosen
+            <SettingLabel id="cookies.reopen">Show a floating &ldquo;Cookie settings&rdquo; button after the visitor has chosen</SettingLabel>
           </label>
           <span className={settingsStyles.help}>
             Changing a choice should be as easy as making it. With the button off, visitors get a small link above the footer and
@@ -172,18 +173,18 @@ export default function CookiePanel() {
         <fieldset className={settingsStyles.fieldset}>
           <legend>Wording</legend>
           <label>
-            Title
+            <SettingLabel id="cookies.title">Title</SettingLabel>
             <input value={form.cookie_consent_title} maxLength={textLimits.title}
               onChange={(event) => set('cookie_consent_title', event.target.value)} />
           </label>
           <label>
-            Message
+            <SettingLabel id="cookies.message">Message</SettingLabel>
             <textarea rows={4} value={form.cookie_consent_message} maxLength={textLimits.message}
               onChange={(event) => set('cookie_consent_message', event.target.value)} />
           </label>
           <div className={styles.twoColumns}>
             <label>
-              &ldquo;Accept&rdquo; button
+              <SettingLabel id="cookies.buttons">&ldquo;Accept&rdquo; button</SettingLabel>
               <input value={form.cookie_consent_accept_label} maxLength={textLimits.label}
                 onChange={(event) => set('cookie_consent_accept_label', event.target.value)} />
             </label>
@@ -208,7 +209,7 @@ export default function CookiePanel() {
           </span>
           <div className={styles.twoColumns}>
             <label>
-              Cookie policy page
+              <SettingLabel id="cookies.policy-page">Cookie policy page</SettingLabel>
               <input value={form.cookie_consent_policy_url} placeholder="/cookie-policy" aria-invalid={policyError ? true : undefined}
                 onChange={(event) => set('cookie_consent_policy_url', event.target.value)} />
             </label>
@@ -224,7 +225,7 @@ export default function CookiePanel() {
         </fieldset>
 
         <fieldset className={settingsStyles.fieldset}>
-          <legend>What visitors can choose</legend>
+          <legend>What visitors can choose <SettingInfo id="cookies.categories" /></legend>
           <span className={settingsStyles.help}>
             &ldquo;Necessary&rdquo; is always shown and always on: the sign-in cookie, the sign-in token and this choice itself.
             Tick the optional groups you want to offer.
@@ -240,7 +241,7 @@ export default function CookiePanel() {
             </label>
           ))}
           <label>
-            Tracking tags (Settings → SEO)
+            <SettingLabel id="cookies.scripts-category">Tracking tags (Settings → SEO)</SettingLabel>
             <select value={form.cookie_consent_scripts_category}
               onChange={(event) => set('cookie_consent_scripts_category', event.target.value as ConsentScriptsCategory)}>
               {(Object.keys(scriptsCategoryLabels) as ConsentScriptsCategory[]).filter(offers).map((value) => (
@@ -255,7 +256,7 @@ export default function CookiePanel() {
           <label className={settingsStyles.checkboxRow}>
             <input type="checkbox" checked={form.cookie_consent_respect_gpc}
               onChange={(event) => set('cookie_consent_respect_gpc', event.target.checked)} />
-            Treat a browser&rsquo;s &ldquo;Global Privacy Control&rdquo; signal as a refusal
+            <SettingLabel id="cookies.gpc">Treat a browser&rsquo;s &ldquo;Global Privacy Control&rdquo; signal as a refusal</SettingLabel>
           </label>
           <span className={settingsStyles.help}>Only matters with the &ldquo;tell and allow&rdquo; approach; &ldquo;ask first&rdquo; already refuses until the visitor says yes.</span>
         </fieldset>
@@ -263,7 +264,7 @@ export default function CookiePanel() {
         <fieldset className={settingsStyles.fieldset}>
           <legend>Memory</legend>
           <label>
-            Remember the choice for (days)
+            <SettingLabel id="cookies.days">Remember the choice for (days)</SettingLabel>
             <input type="number" min={1} max={395} value={form.cookie_consent_days}
               onChange={(event) => set('cookie_consent_days', Number(event.target.value) || 1)} />
           </label>
@@ -277,6 +278,7 @@ export default function CookiePanel() {
               onClick={() => set('cookie_consent_version', form.cookie_consent_version + 1)}>
               Ask everyone again
             </button>
+            <SettingInfo id="cookies.ask-again" />
           </div>
         </fieldset>
 

@@ -1,0 +1,128 @@
+/* The ⓘ button beside a setting, and the card that opens from it. */
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: 0 0 0 6px;
+  border: 1px solid #cbd5e1;
+  border-radius: 50%;
+  padding: 0;
+  color: #64748b;
+  background: #fff;
+  cursor: help;
+  font: inherit;
+  font-size: 0.7rem;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.button:hover,
+.button:focus-visible,
+.buttonOpen {
+  border-color: #4f46e5;
+  color: #fff;
+  background: #4f46e5;
+}
+
+.button:focus-visible {
+  outline: 2px solid #c7d2fe;
+  outline-offset: 2px;
+}
+
+.card {
+  position: fixed;
+  z-index: 10000;
+  width: min(380px, calc(100vw - 24px));
+  max-height: min(70vh, 520px);
+  overflow-y: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 14px 16px;
+  color: #334155;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
+  font-size: 0.8rem;
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.title {
+  margin: 0 0 2px;
+  color: #111827;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.where {
+  margin: 0 0 8px;
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
+
+.summary {
+  margin: 0 0 8px;
+}
+
+.heading {
+  margin: 10px 0 3px;
+  color: #4f46e5;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.list li + li {
+  margin-top: 3px;
+}
+
+.card code {
+  border-radius: 4px;
+  padding: 1px 4px;
+  background: #f1f5f9;
+  font-size: 0.75rem;
+}
+
+.hint {
+  margin: 10px 0 0;
+  color: #94a3b8;
+  font-size: 0.7rem;
+}
+
+/* A setting reached from the search box. */
+.found {
+  border-radius: 8px;
+  outline: 3px solid #a5b4fc;
+  outline-offset: 4px;
+  animation: found 2.4s ease-out forwards;
+}
+
+@keyframes found {
+  0%, 70% { outline-color: #818cf8; background: #eef2ff; }
+  100% { outline-color: transparent; background: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .found { animation: none; background: #eef2ff; }
+}
+
+/* Label text plus its ⓘ, kept on one line inside a column of label / control / help. */
+.label {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+}

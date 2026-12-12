@@ -17,6 +17,7 @@ import { backupAreas, type BackupArea } from '../../lib/backupAreas';
 import { downloadBlob } from '../../lib/download';
 import { formatBytes } from '../../lib/uploads';
 import styles from '../SiteSettings.module.css';
+import SettingInfo, { SettingLabel } from './SettingInfo';
 
 interface MediaStats {
   hosted: number;
@@ -148,7 +149,7 @@ export default function BackupPanel() {
     <>
       <section className={styles.form} aria-labelledby="backup-export-heading">
         <div>
-          <h3 id="backup-export-heading" className={styles.cardTitle}>Export</h3>
+          <h3 id="backup-export-heading" className={styles.cardTitle}>Export <SettingInfo id="backup.export" /></h3>
           <p className={styles.cardText}>
             Downloads the whole site as one <code>.zip</code> file: pages and posts, menus and widgets, settings, comments,
             the media library, shop products and orders, page builder layouts and form entries, plus user profiles and
@@ -160,7 +161,7 @@ export default function BackupPanel() {
 
         <label className={styles.checkboxRow}>
           <input type="checkbox" checked={includeMedia} disabled={busy} onChange={(event) => setIncludeMedia(event.target.checked)} />
-          Include media files
+          <SettingLabel id="backup.include-media">Include media files</SettingLabel>
         </label>
         <span className={styles.help}>
           {stats
@@ -198,7 +199,7 @@ export default function BackupPanel() {
 
       <section className={styles.form} aria-labelledby="backup-areas-heading">
         <div>
-          <h3 id="backup-areas-heading" className={styles.cardTitle}>Back up one area</h3>
+          <h3 id="backup-areas-heading" className={styles.cardTitle}>Back up one area <SettingInfo id="backup.areas" /></h3>
           <p className={styles.cardText}>
             Download just one part of the site: settings and the plugin list, pages and posts, the media library, or the data
             of one plugin such as the shop, the page builder, chat or developers. Each area is its own small file, so you can
@@ -253,7 +254,7 @@ export default function BackupPanel() {
 
       <section className={styles.form} aria-labelledby="backup-import-heading">
         <div>
-          <h3 id="backup-import-heading" className={styles.cardTitle}>Import</h3>
+          <h3 id="backup-import-heading" className={styles.cardTitle}>Import <SettingInfo id="backup.import" /></h3>
           <p className={styles.cardText}>
             Restores a backup onto this site — the same site, or a fresh installation somewhere else. Everything on this
             site is replaced by the backup's contents in a single step: if anything fails, nothing is changed. A plugin

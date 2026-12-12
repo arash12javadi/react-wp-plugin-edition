@@ -493,7 +493,7 @@ function InstalledDashboard({ supabase, onReconfigure }: { supabase: Client; onR
   } else if (section === 'menus') {
     content = <MenusScreen tab={subsection} />;
   } else if (section === 'settings') {
-    content = <SiteSettings tab={subsection} onBrandingChange={setBranding} />;
+    content = <SiteSettings tab={subsection} onBrandingChange={setBranding} navigate={navigate} />;
   } else if (section === 'appearance') {
     content = (
       <Suspense fallback={<div className={styles.loadingScreenInline} role="status">Loading…</div>}>

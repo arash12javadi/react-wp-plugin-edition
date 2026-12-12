@@ -16,6 +16,7 @@ import {
 import LanguageSwitcher from './LanguageSwitcher';
 import { rwp } from '../lib/rwp';
 import { engagementMigration, recountLikes } from '../lib/engagement';
+import SettingInfo, { SettingLabel } from './settings/SettingInfo';
 import settingsStyles from './SiteSettings.module.css';
 import styles from './AppSettings.module.css';
 
@@ -30,10 +31,10 @@ type Setter = <S extends keyof AppSettingsValue, K extends keyof AppSettingsValu
 ) => void;
 
 /** Empty input means "no limit" (null). */
-function LimitInput({ label, value, unit, onChange }: { label: string; value: number | null; unit: string; onChange: (value: number | null) => void }) {
+function LimitInput({ label, info, value, unit, onChange }: { label: string; info?: string; value: number | null; unit: string; onChange: (value: number | null) => void }) {
   return (
     <label>
-      {label}
+      {info ? <SettingLabel id={info}>{label}</SettingLabel> : label}
       <span className={styles.unitRow}>
         <input type="number" min={0} step={1} value={value ?? ''} placeholder="No limit"
           onChange={(event) => onChange(event.target.value === '' ? null : Math.max(0, Math.floor(Number(event.target.value))))} />
@@ -43,11 +44,11 @@ function LimitInput({ label, value, unit, onChange }: { label: string; value: nu
   );
 }
 
-function Toggle({ checked, onChange, children, disabled = false }: { checked: boolean; onChange: (value: boolean) => void; children: ReactNode; disabled?: boolean }) {
+function Toggle({ checked, onChange, children, info, disabled = false }: { checked: boolean; info?: string; onChange: (value: boolean) => void; children: ReactNode; disabled?: boolean }) {
   return (
     <label className={settingsStyles.checkboxRow}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
-      {children}
+      {info ? <SettingLabel id={info}>{children}</SettingLabel> : children}
     </label>
   );
 }
@@ -122,7 +123,7 @@ function QuotaOverrides() {
 
   return (
     <fieldset className={settingsStyles.fieldset}>
-      <legend>Per-user overrides</legend>
+      <legend>Per-user overrides <SettingInfo id="uploads.quota-overrides" /></legend>
       <span className={settingsStyles.help}>
         An override replaces the role quota for one email address, including Administrators, and can be set before
         the person signs up. Overrides are saved immediately and are only readable by administrators.
@@ -218,7 +219,7 @@ function LanguageFields({ value, onChange }: { value: I18nSettings; onChange: (n
   return (
     <>
       <fieldset className={settingsStyles.fieldset}>
-        <legend>Languages this site offers</legend>
+        <legend>Languages this site offers <SettingInfo id="languages.supported" /></legend>
         <div className={styles.twoColumns}>
           {[...known, ...extra].map((code) => {
             const definition = localeDefinition(code);
@@ -249,13 +250,13 @@ function LanguageFields({ value, onChange }: { value: I18nSettings; onChange: (n
         <legend>Defaults</legend>
         <div className={styles.twoColumns}>
           <label>
-            Public site language
+            <SettingLabel id="languages.site-language">Public site language</SettingLabel>
             <select value={value.default_site_language} onChange={(event) => set('default_site_language', event.target.value)}>
               {choices.map((locale) => <option key={locale.code} value={locale.code}>{locale.name} ({locale.code})</option>)}
             </select>
           </label>
           <label>
-            Admin dashboard language
+            <SettingLabel id="languages.admin-language">Admin dashboard language</SettingLabel>
             <select value={value.default_admin_language} onChange={(event) => set('default_admin_language', event.target.value)}>
               {choices.map((locale) => <option key={locale.code} value={locale.code}>{locale.name} ({locale.code})</option>)}
             </select>
@@ -270,7 +271,7 @@ function LanguageFields({ value, onChange }: { value: I18nSettings; onChange: (n
 
       <fieldset className={settingsStyles.fieldset}>
         <legend>Language switcher</legend>
-        <Toggle checked={value.show_header_language_switcher} onChange={(next) => set('show_header_language_switcher', next)}>
+        <Toggle info="languages.switcher" checked={value.show_header_language_switcher} onChange={(next) => set('show_header_language_switcher', next)}>
           Show the language switcher on the public site
         </Toggle>
         <span className={settingsStyles.help}>
@@ -314,10 +315,10 @@ function EngagementFields({ value, onChange }: {
     <>
       <fieldset className={settingsStyles.fieldset}>
         <legend>Features</legend>
-        <Toggle checked={value.show_like_global} onChange={(next) => onChange('show_like_global', next)}>Like buttons</Toggle>
-        <Toggle checked={value.show_save_global} onChange={(next) => onChange('show_save_global', next)}>Save buttons and saved collections</Toggle>
-        <Toggle checked={value.show_follow_global} onChange={(next) => onChange('show_follow_global', next)}>Follow buttons for authors and categories, and the Following feed</Toggle>
-        <Toggle checked={value.show_views_global} onChange={(next) => onChange('show_views_global', next)}>View counts</Toggle>
+        <Toggle info="engagement.like" checked={value.show_like_global} onChange={(next) => onChange('show_like_global', next)}>Like buttons</Toggle>
+        <Toggle info="engagement.save" checked={value.show_save_global} onChange={(next) => onChange('show_save_global', next)}>Save buttons and saved collections</Toggle>
+        <Toggle info="engagement.follow" checked={value.show_follow_global} onChange={(next) => onChange('show_follow_global', next)}>Follow buttons for authors and categories, and the Following feed</Toggle>
+        <Toggle info="engagement.views" checked={value.show_views_global} onChange={(next) => onChange('show_views_global', next)}>View counts</Toggle>
         <span className={settingsStyles.help}>
           Switching a feature off here hides it everywhere, including shortcodes and Page Builder widgets placed by hand.
           Likes, saves and follows already made are kept and come back when it is switched on again.
@@ -326,19 +327,19 @@ function EngagementFields({ value, onChange }: {
 
       <fieldset className={settingsStyles.fieldset}>
         <legend>Where buttons appear automatically</legend>
-        <Toggle checked={value.show_like_on_posts} disabled={!value.show_like_global} onChange={(next) => onChange('show_like_on_posts', next)}>
+        <Toggle info="engagement.like-posts" checked={value.show_like_on_posts} disabled={!value.show_like_global} onChange={(next) => onChange('show_like_on_posts', next)}>
           Like button under posts and on post cards
         </Toggle>
-        <Toggle checked={value.show_like_on_products} disabled={!value.show_like_global} onChange={(next) => onChange('show_like_on_products', next)}>
+        <Toggle info="engagement.like-products" checked={value.show_like_on_products} disabled={!value.show_like_global} onChange={(next) => onChange('show_like_on_products', next)}>
           Like button on product pages (needs the shop)
         </Toggle>
-        <Toggle checked={value.show_follow_on_authors} disabled={!value.show_follow_global} onChange={(next) => onChange('show_follow_on_authors', next)}>
+        <Toggle info="engagement.follow-authors" checked={value.show_follow_on_authors} disabled={!value.show_follow_global} onChange={(next) => onChange('show_follow_on_authors', next)}>
           Follow-the-author button under posts and on author archives
         </Toggle>
-        <Toggle checked={value.show_views_on_single} disabled={!value.show_views_global} onChange={(next) => onChange('show_views_on_single', next)}>
+        <Toggle info="engagement.views-single" checked={value.show_views_on_single} disabled={!value.show_views_global} onChange={(next) => onChange('show_views_on_single', next)}>
           View count on single posts and products
         </Toggle>
-        <Toggle checked={value.show_views_on_archive} disabled={!value.show_views_global} onChange={(next) => onChange('show_views_on_archive', next)}>
+        <Toggle info="engagement.views-archive" checked={value.show_views_on_archive} disabled={!value.show_views_global} onChange={(next) => onChange('show_views_on_archive', next)}>
           View count on post cards in the blog and archives
         </Toggle>
         <span className={settingsStyles.help}>
@@ -351,7 +352,7 @@ function EngagementFields({ value, onChange }: {
 
       <fieldset className={settingsStyles.fieldset}>
         <legend>Analytics</legend>
-        <Toggle checked={value.track_views} onChange={(next) => onChange('track_views', next)}>
+        <Toggle info="engagement.track-views" checked={value.track_views} onChange={(next) => onChange('track_views', next)}>
           Count views
         </Toggle>
         <span className={settingsStyles.help}>
@@ -365,6 +366,7 @@ function EngagementFields({ value, onChange }: {
           <button type="button" className={settingsStyles.secondaryButton} disabled={recounting} onClick={() => void recount()}>
             {recounting ? 'Recounting…' : 'Recount likes'}
           </button>
+          <SettingInfo id="engagement.recount" />
           {recountResult && <span className={settingsStyles.help} role="status"> {recountResult}</span>}
         </div>
       </fieldset>
@@ -466,13 +468,13 @@ export default function AppSettings({ tab }: { tab: Tab }) {
               <>
                 <fieldset className={settingsStyles.fieldset}>
                   <legend>Display</legend>
-                  <Toggle checked={form.general.show_page_titles} onChange={(value) => set('general', 'show_page_titles', value)}>
+                  <Toggle info="general.show-page-titles" checked={form.general.show_page_titles} onChange={(value) => set('general', 'show_page_titles', value)}>
                     Show titles on pages
                   </Toggle>
-                  <Toggle checked={form.general.show_post_titles} onChange={(value) => set('general', 'show_post_titles', value)}>
+                  <Toggle info="general.show-post-titles" checked={form.general.show_post_titles} onChange={(value) => set('general', 'show_post_titles', value)}>
                     Show titles on posts and in the blog feed
                   </Toggle>
-                  <Toggle checked={form.general.show_post_dates} onChange={(value) => set('general', 'show_post_dates', value)}>
+                  <Toggle info="general.show-post-dates" checked={form.general.show_post_dates} onChange={(value) => set('general', 'show_post_dates', value)}>
                     Show publish dates on posts and in the blog feed
                   </Toggle>
                   <span className={settingsStyles.help}>
@@ -483,7 +485,7 @@ export default function AppSettings({ tab }: { tab: Tab }) {
 
                 <fieldset className={settingsStyles.fieldset}>
                   <legend>Content access</legend>
-                  <Toggle checked={form.general.scope_media_to_owner} onChange={(value) => set('general', 'scope_media_to_owner', value)}>
+                  <Toggle info="general.scope-media" checked={form.general.scope_media_to_owner} onChange={(value) => set('general', 'scope_media_to_owner', value)}>
                     Authors, Contributors and Subscribers see and manage only media they uploaded
                   </Toggle>
                   <span className={settingsStyles.help}>
@@ -498,12 +500,12 @@ export default function AppSettings({ tab }: { tab: Tab }) {
                   <legend>Excerpts</legend>
                   <div className={styles.twoColumns}>
                     <label>
-                      Default excerpt length
+                      <SettingLabel id="general.excerpt-length">Default excerpt length</SettingLabel>
                       <input type="number" min={5} max={excerpt.excerpt_unit === 'characters' ? 2000 : 300} value={excerpt.excerpt_length}
                         onChange={(event) => setExcerpt((current) => ({ ...current, excerpt_length: Number(event.target.value) }))} />
                     </label>
                     <label>
-                      Measured in
+                      <SettingLabel id="general.excerpt-unit">Measured in</SettingLabel>
                       <select value={excerpt.excerpt_unit}
                         onChange={(event) => setExcerpt((current) => ({ ...current, excerpt_unit: event.target.value as SiteSettings['excerpt_unit'] }))}>
                         <option value="words">Words</option>
@@ -520,7 +522,7 @@ export default function AppSettings({ tab }: { tab: Tab }) {
                 <fieldset className={settingsStyles.fieldset}>
                   <legend>Menu profile links</legend>
                   <label>
-                    Profile page URL
+                    <SettingLabel id="general.profile-url">Profile page URL</SettingLabel>
                     <input value={form.menu.profile_url} onChange={(event) => set('menu', 'profile_url', event.target.value)}
                       placeholder={defaultAppSettings.menu.profile_url} />
                     <span className={settingsStyles.help}>
@@ -546,13 +548,13 @@ export default function AppSettings({ tab }: { tab: Tab }) {
               <>
                 <fieldset className={settingsStyles.fieldset}>
                   <legend>File rules</legend>
-                  <LimitInput label="Maximum upload size" unit="KB" value={form.uploads.max_upload_kb}
+                  <LimitInput info="uploads.max-size" label="Maximum upload size" unit="KB" value={form.uploads.max_upload_kb}
                     onChange={(value) => set('uploads', 'max_upload_kb', value)} />
                   <div className={styles.twoColumns}>
-                    <LimitInput label="Minimum image width" unit="px" value={form.uploads.min_width} onChange={(value) => set('uploads', 'min_width', value)} />
-                    <LimitInput label="Minimum image height" unit="px" value={form.uploads.min_height} onChange={(value) => set('uploads', 'min_height', value)} />
-                    <LimitInput label="Maximum image width" unit="px" value={form.uploads.max_width} onChange={(value) => set('uploads', 'max_width', value)} />
-                    <LimitInput label="Maximum image height" unit="px" value={form.uploads.max_height} onChange={(value) => set('uploads', 'max_height', value)} />
+                    <LimitInput info="uploads.min-width" label="Minimum image width" unit="px" value={form.uploads.min_width} onChange={(value) => set('uploads', 'min_width', value)} />
+                    <LimitInput info="uploads.min-height" label="Minimum image height" unit="px" value={form.uploads.min_height} onChange={(value) => set('uploads', 'min_height', value)} />
+                    <LimitInput info="uploads.max-width" label="Maximum image width" unit="px" value={form.uploads.max_width} onChange={(value) => set('uploads', 'max_width', value)} />
+                    <LimitInput info="uploads.max-height" label="Maximum image height" unit="px" value={form.uploads.max_height} onChange={(value) => set('uploads', 'max_height', value)} />
                   </div>
                   <span className={settingsStyles.help}>
                     Leave a field empty for no limit. Files are checked in the browser before they are sent, and again by
@@ -567,7 +569,7 @@ export default function AppSettings({ tab }: { tab: Tab }) {
                   <legend>Disk quota by role</legend>
                   <div className={styles.twoColumns}>
                     {quotaRoles.map((role) => (
-                      <LimitInput key={role} label={roleLabels[role]} unit="MB" value={form.uploads.quota_mb[role]}
+                      <LimitInput key={role} info={`uploads.quota-${role}`} label={roleLabels[role]} unit="MB" value={form.uploads.quota_mb[role]}
                         onChange={(value) => setQuota(role, value)} />
                     ))}
                   </div>
@@ -584,7 +586,7 @@ export default function AppSettings({ tab }: { tab: Tab }) {
               <>
                 <fieldset className={settingsStyles.fieldset}>
                   <legend>Meta fields</legend>
-                  <Toggle checked={form.seo.meta_keywords_enabled} onChange={(value) => set('seo', 'meta_keywords_enabled', value)}>
+                  <Toggle info="seo.meta-keywords" checked={form.seo.meta_keywords_enabled} onChange={(value) => set('seo', 'meta_keywords_enabled', value)}>
                     Add a Meta keywords field to the page editor and output it as <code>&lt;meta name="keywords"&gt;</code>
                   </Toggle>
                   <span className={settingsStyles.help}>
@@ -597,7 +599,7 @@ export default function AppSettings({ tab }: { tab: Tab }) {
                 <fieldset className={settingsStyles.fieldset}>
                   <legend>Tracking scripts</legend>
                   <label>
-                    Header scripts
+                    <SettingLabel id="seo.header-script">Header scripts</SettingLabel>
                     <textarea rows={7} className={styles.code} spellCheck={false} value={form.seo.header_script}
                       onChange={(event) => set('seo', 'header_script', event.target.value)}
                       placeholder={'<!-- Google Tag Manager -->\n<script>(function(w,d,s,l,i){…})(window,document,\'script\',\'dataLayer\',\'GTM-XXXX\');</script>'} />
@@ -605,7 +607,7 @@ export default function AppSettings({ tab }: { tab: Tab }) {
                   </label>
                   <SanitizeReport source={form.seo.header_script} />
                   <label>
-                    Body scripts
+                    <SettingLabel id="seo.body-script">Body scripts</SettingLabel>
                     <textarea rows={5} className={styles.code} spellCheck={false} value={form.seo.body_script}
                       onChange={(event) => set('seo', 'body_script', event.target.value)}
                       placeholder={'<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-XXXX" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>'} />

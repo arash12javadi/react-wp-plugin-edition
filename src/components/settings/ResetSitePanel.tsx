@@ -3,6 +3,7 @@ import { client } from '../../lib/db';
 import { fetchProfile } from '../../lib/profiles';
 import { resetSite, type MediaWipeSummary } from '../../lib/pluginSchema';
 import styles from './ResetSitePanel.module.css';
+import SettingInfo from './SettingInfo';
 
 /** Roles allowed to reset. Deliberately not a capability: manage_options can be granted. */
 const resetRoles = ['administrator', 'super_admin'];
@@ -129,7 +130,7 @@ export default function ResetSitePanel() {
   return (
     <div className={styles.panel}>
       <div className={styles.danger}>
-        <h3>Reset Website</h3>
+        <h3>Reset Website <SettingInfo id="advanced.reset" /></h3>
         <p>
           Returns this installation to a blank slate, as if it had just been downloaded. There is no
           undo and no confirmation email.

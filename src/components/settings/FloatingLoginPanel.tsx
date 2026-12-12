@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore, type FormEvent } from 'react';
 import settingsStyles from '../SiteSettings.module.css';
+import { SettingLabel } from './SettingInfo';
 import { FloatingLoginTrigger } from '../floatingLogin/FloatingLoginButton';
 import FloatingLoginModal from '../floatingLogin/FloatingLoginModal';
 import { useFloatingLogin } from '../floatingLogin/useFloatingLogin';
@@ -90,27 +91,27 @@ export default function FloatingLoginPanel() {
           <label className={settingsStyles.checkboxRow}>
             <input type="checkbox" checked={form.floating_login_enabled}
               onChange={(event) => set('floating_login_enabled', event.target.checked)} />
-            Show the floating login button on the public site
+            <SettingLabel id="floating-login.enabled">Show the floating login button on the public site</SettingLabel>
           </label>
           <span className={settingsStyles.help}>
             It is never shown to someone who is signed in, nor on /login, /register and the other account pages.
           </span>
           <label>
-            Button text
+            <SettingLabel id="floating-login.text">Button text</SettingLabel>
             <input value={form.floating_login_button_text} maxLength={buttonTextMaxLength}
               placeholder={defaultFloatingLoginSettings.floating_login_button_text}
               onChange={(event) => set('floating_login_button_text', event.target.value)} />
           </label>
           <div className={styles.twoColumns}>
             <label>
-              Position
+              <SettingLabel id="floating-login.position">Position</SettingLabel>
               <select value={form.floating_login_position}
                 onChange={(event) => set('floating_login_position', event.target.value as FloatingLoginPosition)}>
                 {Object.entries(positionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
             </label>
             <label>
-              Theme
+              <SettingLabel id="floating-login.theme">Theme</SettingLabel>
               <select value={form.floating_login_theme}
                 onChange={(event) => set('floating_login_theme', event.target.value as FloatingLoginTheme)}>
                 {Object.entries(themeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -128,12 +129,12 @@ export default function FloatingLoginPanel() {
           <label className={settingsStyles.checkboxRow}>
             <input type="checkbox" checked={form.floating_login_allow_registration}
               onChange={(event) => set('floating_login_allow_registration', event.target.checked)} />
-            Show the Register tab
+            <SettingLabel id="floating-login.registration">Show the Register tab</SettingLabel>
           </label>
           <label className={settingsStyles.checkboxRow}>
             <input type="checkbox" checked={form.floating_login_remember_me}
               onChange={(event) => set('floating_login_remember_me', event.target.checked)} />
-            Show a &ldquo;Keep me signed in&rdquo; box on the Log in tab
+            <SettingLabel id="floating-login.remember">Show a &ldquo;Keep me signed in&rdquo; box on the Log in tab</SettingLabel>
           </label>
           <span className={settingsStyles.help}>
             Visitors who tick it stay signed in for the &ldquo;Remember me&rdquo; session length set in Settings &rarr; Security.
@@ -145,7 +146,7 @@ export default function FloatingLoginPanel() {
             </div>
           )}
           <label>
-            Redirect after login
+            <SettingLabel id="floating-login.redirect">Redirect after login</SettingLabel>
             <input value={form.floating_login_redirect_url} placeholder="current" aria-invalid={redirectError ? true : undefined}
               aria-describedby="rwp-fl-redirect-help" onChange={(event) => set('floating_login_redirect_url', event.target.value)} />
           </label>

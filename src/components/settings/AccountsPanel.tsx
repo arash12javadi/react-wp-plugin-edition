@@ -7,6 +7,7 @@ import { roleLabels } from '../../lib/roles';
 import { client } from '../../lib/db';
 import { accountPages, isSafeUrl } from '../../lib/account';
 import AccountPagePicker, { type PickerPage } from './AccountPagePicker';
+import { SettingLabel } from './SettingInfo';
 import styles from '../SiteSettings.module.css';
 
 // The profile and dashboard pages are chosen under Settings → Site, next to the home page.
@@ -27,14 +28,14 @@ const loginPresets: Array<[string, string]> = [
 ];
 
 /** A preset choice, or "custom" with its own text box. */
-function RedirectField({ label, value, presets, help, onChange }: {
-  label: string; value: string; presets: Array<[string, string]>; help: string; onChange: (value: string) => void;
+function RedirectField({ label, info, value, presets, help, onChange }: {
+  label: string; info: string; value: string; presets: Array<[string, string]>; help: string; onChange: (value: string) => void;
 }) {
   const preset = presets.some(([path]) => path === value);
   const [custom, setCustom] = useState(!preset);
   return (
     <label>
-      {label}
+      <SettingLabel id={info}>{label}</SettingLabel>
       <select value={custom ? 'custom' : value} onChange={(event) => {
         const next = event.target.value;
         setCustom(next === 'custom');
@@ -127,11 +128,11 @@ export default function AccountsPanel() {
         <label className={styles.checkboxRow}>
           <input type="checkbox" checked={form.users_can_register}
             onChange={(event) => field('users_can_register', event.target.checked)} />
-          Anyone can register
+          <SettingLabel id="accounts.registration">Anyone can register</SettingLabel>
         </label>
 
         <label>
-          New user default role
+          <SettingLabel id="accounts.default-role">New user default role</SettingLabel>
           <select value={form.default_user_role} onChange={(event) => field('default_user_role', event.target.value)}>
             {assignableRoles.map((role) => <option key={role} value={role}>{roleLabels[role]}</option>)}
           </select>
@@ -169,16 +170,16 @@ export default function AccountsPanel() {
 
         <fieldset className={styles.fieldset}>
           <legend>Redirects</legend>
-          <RedirectField label="After signing in or registering" value={form.login_redirect} presets={loginPresets}
+          <RedirectField label="After signing in or registering" info="accounts.login-redirect" value={form.login_redirect} presets={loginPresets}
             onChange={(value) => field('login_redirect', value)}
             help="Only when the link did not ask for a page: “Log in” links remember the page they were on (?redirect=), and that always wins." />
-          <RedirectField label="After signing out" value={form.logout_redirect} presets={logoutPresets}
+          <RedirectField label="After signing out" info="accounts.logout-redirect" value={form.logout_redirect} presets={logoutPresets}
             onChange={(value) => field('logout_redirect', value)}
             help="Applies to every Log out button: the admin toolbar, menus, [rwp_login], the user dashboard and the admin." />
         </fieldset>
 
         <label>
-          Show the admin toolbar on the public site to
+          <SettingLabel id="accounts.admin-toolbar">Show the admin toolbar on the public site to</SettingLabel>
           <select value={form.admin_toolbar} onChange={(event) => field('admin_toolbar', event.target.value as AdminToolbarMode)}>
             {(Object.keys(adminToolbarLabels) as AdminToolbarMode[]).map((mode) => (
               <option key={mode} value={mode}>{adminToolbarLabels[mode]}</option>
@@ -191,7 +192,7 @@ export default function AccountsPanel() {
         </label>
 
         <label>
-          “View site” opens the site
+          <SettingLabel id="accounts.view-site">“View site” opens the site</SettingLabel>
           <select value={form.view_site_target} onChange={(event) => field('view_site_target', event.target.value as ViewSiteTarget)}>
             {(Object.keys(viewSiteTargetLabels) as ViewSiteTarget[]).map((target) => (
               <option key={target} value={target}>{viewSiteTargetLabels[target]}</option>
@@ -207,7 +208,7 @@ export default function AccountsPanel() {
         <label className={styles.checkboxRow}>
           <input type="checkbox" checked={form.show_auth_links}
             onChange={(event) => field('show_auth_links', event.target.checked)} />
-          Show login and register links in the site navigation
+          <SettingLabel id="accounts.auth-links">Show login and register links in the site navigation</SettingLabel>
         </label>
         <span className={styles.help}>
           The <code>[rwp_login]</code> shortcode keeps working either way. Add <code>[rwp_login]</code> to any page or
@@ -220,12 +221,12 @@ export default function AccountsPanel() {
           <label className={styles.checkboxRow}>
             <input type="checkbox" checked={form.auth_google_enabled}
               onChange={(event) => field('auth_google_enabled', event.target.checked)} />
-            Show the Google button
+            <SettingLabel id="accounts.google">Show the Google button</SettingLabel>
           </label>
           <label className={styles.checkboxRow}>
             <input type="checkbox" checked={form.auth_facebook_enabled}
               onChange={(event) => field('auth_facebook_enabled', event.target.checked)} />
-            Show the Facebook button
+            <SettingLabel id="accounts.facebook">Show the Facebook button</SettingLabel>
           </label>
           <span className={styles.help}>
             These toggles only control whether the buttons appear. The sign-in itself is performed by Supabase, so each
@@ -252,15 +253,15 @@ export default function AccountsPanel() {
           <label className={styles.checkboxRow}>
             <input type="checkbox" checked={form.comments_enabled}
               onChange={(event) => field('comments_enabled', event.target.checked)} />
-            Enable comments across the site
+            <SettingLabel id="accounts.comments">Enable comments across the site</SettingLabel>
           </label>
           <label className={styles.checkboxRow}>
             <input type="checkbox" checked={form.comment_moderation}
               onChange={(event) => field('comment_moderation', event.target.checked)} />
-            Hold new comments for approval
+            <SettingLabel id="accounts.comment-moderation">Hold new comments for approval</SettingLabel>
           </label>
           <label>
-            Maximum reply depth
+            <SettingLabel id="accounts.comment-depth">Maximum reply depth</SettingLabel>
             <input type="number" min={1} max={10} value={form.comment_max_depth}
               onChange={(event) => field('comment_max_depth', Number(event.target.value))} />
             <span className={styles.help}>

@@ -9,6 +9,7 @@ import {
 } from '../../lib/translations';
 import settingsStyles from '../SiteSettings.module.css';
 import styles from './TranslationsPanel.module.css';
+import SettingInfo, { SettingLabel } from './SettingInfo';
 
 type Status = 'all' | 'untranslated' | 'edited' | 'bundled';
 
@@ -285,17 +286,17 @@ export default function TranslationsPanel() {
       <section className={settingsStyles.form} aria-label="Filters">
         <div className={styles.filters}>
           <label className={styles.searchField}>
-            Search
+            <SettingLabel id="translations.search">Search</SettingLabel>
             <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Key or text…" />
           </label>
           <label>
-            Language
+            <SettingLabel id="translations.language">Language</SettingLabel>
             <select value={locale} onChange={(event) => { setLocale(event.target.value); setEditing(null); }}>
               {localeChoices.map((choice) => <option key={choice.code} value={choice.code}>{choice.name} ({choice.code})</option>)}
             </select>
           </label>
           <label>
-            Group
+            <SettingLabel id="translations.filters">Group</SettingLabel>
             <select value={group} onChange={(event) => setGroup(event.target.value)}>
               <option value="">All groups</option>
               <option value={builtInGroup}>Built-in strings only</option>
@@ -315,11 +316,13 @@ export default function TranslationsPanel() {
 
         <div className={styles.toolbar}>
           <button type="button" className={settingsStyles.saveButton} onClick={openAdd} disabled={busy}>＋ Add translation</button>
+          <SettingInfo id="translations.add" />
           <button type="button" className={settingsStyles.secondaryButton} onClick={() => fileInput.current?.click()} disabled={busy}>Import JSON / CSV…</button>
           <input ref={fileInput} type="file" accept=".json,.csv,application/json,text/csv" hidden onChange={(event) => void chooseFile(event)} />
           <button type="button" className={settingsStyles.secondaryButton} onClick={() => exportVisible('json')} disabled={!visible.length}>Export JSON</button>
           <button type="button" className={settingsStyles.secondaryButton} onClick={() => exportVisible('csv')} disabled={!visible.length}>Export CSV</button>
           <button type="button" className={settingsStyles.secondaryButton} onClick={exportAll} disabled={!rows.length}>Download all saved</button>
+          <SettingInfo id="translations.import-export" />
         </div>
         <span className={settingsStyles.help}>
           Export JSON / CSV saves the {visible.length} string(s) listed below for {definition.name}, with the original text and the
@@ -421,7 +424,7 @@ export default function TranslationsPanel() {
         <h3 id="discovery-heading" className={styles.heading}>Find untranslated text</h3>
         <label className={settingsStyles.checkboxRow}>
           <input type="checkbox" checked={discovery} disabled={busy} onChange={(event) => toggleDiscovery(event.target.checked)} />
-          Add keys that have no translation to this list as people browse the site
+          <SettingLabel id="translations.discovery">Add keys that have no translation to this list as people browse the site</SettingLabel>
         </label>
         <span className={settingsStyles.help}>
           While this is on, every browser reports keys it had to show in a fallback language, and they appear here as

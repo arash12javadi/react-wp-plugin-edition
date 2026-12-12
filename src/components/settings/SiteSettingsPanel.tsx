@@ -8,6 +8,7 @@ import { rwp } from '../../lib/rwp';
 import { accountPages } from '../../lib/account';
 import MediaManager from '../MediaManager';
 import AccountPagePicker, { type PickerPage } from './AccountPagePicker';
+import { SettingLabel } from './SettingInfo';
 import styles from '../SiteSettings.module.css';
 
 type PageOption = PickerPage;
@@ -110,19 +111,19 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
 
       <form className={styles.form} onSubmit={submit}>
         <label>
-          Site title
+          <SettingLabel id="site.title">Site title</SettingLabel>
           <input value={form.site_title} onChange={(event) => field('site_title', event.target.value)} required />
           <span className={styles.help}>Shown in the admin sidebar, the public header, and site metadata.</span>
         </label>
 
         <label>
-          Tagline
+          <SettingLabel id="site.tagline">Tagline</SettingLabel>
           <input value={form.site_tagline} onChange={(event) => field('site_tagline', event.target.value)}
             placeholder="In a few words, explain what this site is about" />
         </label>
 
         <label>
-          Site icon
+          <SettingLabel id="site.icon">Site icon</SettingLabel>
           <span className={styles.iconRow}>
             {form.site_icon && <img className={styles.iconPreview} src={form.site_icon} alt="" />}
             <input value={form.site_icon} onChange={(event) => field('site_icon', event.target.value)}
@@ -137,7 +138,7 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
         <fieldset className={styles.fieldset}>
           <legend>Header logo</legend>
           <label>
-            Logo
+            <SettingLabel id="site.logo">Logo</SettingLabel>
             <span className={styles.iconRow}>
               {form.site_logo && <img className={styles.logoPreview} src={form.site_logo} alt="" />}
               <input value={form.site_logo} onChange={(event) => field('site_logo', event.target.value)}
@@ -153,7 +154,7 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
           </label>
 
           <label>
-            Header shows
+            <SettingLabel id="site.header-display">Header shows</SettingLabel>
             <select value={form.header_display} onChange={(event) => field('header_display', event.target.value as HeaderDisplay)}>
               {(Object.keys(headerDisplayLabels) as HeaderDisplay[]).map((value) => (
                 <option key={value} value={value}>{headerDisplayLabels[value]}</option>
@@ -167,7 +168,7 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
           </label>
 
           <label>
-            Logo height
+            <SettingLabel id="site.logo-height">Logo height</SettingLabel>
             <span className={styles.unitRow}>
               <input type="number" min={16} max={200} value={form.logo_height}
                 onChange={(event) => field('logo_height', Number(event.target.value))} />
@@ -190,7 +191,7 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
         </fieldset>
 
         <label>
-          Home page
+          <SettingLabel id="site.home-page">Home page</SettingLabel>
           <select value={form.home_page_id} onChange={(event) => field('home_page_id', event.target.value)}>
             <option value="">Latest posts</option>
             {pages.map((page) => <option key={page.id} value={String(page.id)}>{page.title}</option>)}
@@ -199,7 +200,7 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
         </label>
 
         <label>
-          Posts page
+          <SettingLabel id="site.posts-page">Posts page</SettingLabel>
           <select value={form.posts_page_id} onChange={(event) => field('posts_page_id', event.target.value)}
             disabled={!form.home_page_id}>
             <option value="">Not set</option>
@@ -227,7 +228,7 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
         ))}
 
         <label>
-          Home and archive width
+          <SettingLabel id="site.home-layout">Home and archive width</SettingLabel>
           <select value={form.home_layout} onChange={(event) => field('home_layout', event.target.value)}>
             <option value="boxed">Boxed</option>
             <option value="wide">Wide</option>
@@ -239,7 +240,7 @@ export default function SiteSettingsPanel({ onBrandingChange }: { onBrandingChan
         </label>
 
         <label>
-          Number of recent posts shown on archive pages
+          <SettingLabel id="site.posts-per-page">Number of recent posts shown on archive pages</SettingLabel>
           <input type="number" min={1} max={100} value={form.posts_per_page}
             onChange={(event) => field('posts_per_page', Number(event.target.value))} />
         </label>

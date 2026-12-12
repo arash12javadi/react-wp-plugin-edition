@@ -11,6 +11,7 @@ import {
 } from '../../lib/capabilityGrants';
 import settingsStyles from '../SiteSettings.module.css';
 import styles from './RolesPanel.module.css';
+import SettingInfo from './SettingInfo';
 
 const allPowerful = (role: UserRole) => role === 'administrator' || role === 'super_admin';
 
@@ -156,7 +157,7 @@ export default function RolesPanel() {
 
       <section className={settingsStyles.form} aria-labelledby="role-caps-heading">
         <div>
-          <h3 id="role-caps-heading" className={styles.heading}>Capabilities by role</h3>
+          <h3 id="role-caps-heading" className={styles.heading}>Capabilities by role <SettingInfo id="roles.by-role" /></h3>
           <p className={settingsStyles.help}>
             Grey capabilities come with the role and cannot be removed; blue ones were added here. Adding a capability gives
             it to everyone with that role. Administrators and Super Admins already have every capability.
@@ -182,7 +183,7 @@ export default function RolesPanel() {
 
       <section className={settingsStyles.form} aria-labelledby="user-caps-heading">
         <div>
-          <h3 id="user-caps-heading" className={styles.heading}>Capabilities for one person</h3>
+          <h3 id="user-caps-heading" className={styles.heading}>Capabilities for one person <SettingInfo id="roles.by-person" /></h3>
           <p className={settingsStyles.help}>
             Select someone to add capabilities on top of their role, without changing the role itself. Changing someone&rsquo;s
             role is under <strong>Users</strong>.

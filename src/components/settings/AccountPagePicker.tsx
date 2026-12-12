@@ -1,7 +1,17 @@
 import { useMemo, useState } from 'react';
 import { describeDbError, client } from '../../lib/db';
 import { accountPageChoices, isSafeUrl, type AccountPageDefinition } from '../../lib/account';
+import { SettingLabel } from './SettingInfo';
 import styles from '../SiteSettings.module.css';
+
+/** The catalogue entry (src/lib/settingsInfo) that explains each account page. */
+const infoIds: Record<string, string> = {
+  login: 'accounts.login-page',
+  register: 'accounts.register-page',
+  lost_password: 'accounts.lost-password-page',
+  profile: 'site.profile-page',
+  dashboard: 'site.dashboard-page',
+};
 
 export interface PickerPage {
   id: number;
@@ -73,7 +83,7 @@ export default function AccountPagePicker({ definition, pageId, url, pages, onCh
 
   return (
     <div className={styles.accountPage}>
-      <label htmlFor={inputId}>{definition.label}</label>
+      <label htmlFor={inputId}><SettingLabel id={infoIds[definition.key]}>{definition.label}</SettingLabel></label>
       <span className={styles.iconRow}>
         <select id={inputId} value={value} onChange={(event) => select(event.target.value)}>
           <option value="">Built-in screen</option>

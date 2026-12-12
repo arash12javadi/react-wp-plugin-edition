@@ -11,6 +11,7 @@ import MediaManager from '../MediaManager';
 import { loadSettings } from '../../lib/settings';
 import EmailTemplateEditor, { type EditableEmailTemplate } from './EmailTemplateEditor';
 import styles from '../SiteSettings.module.css';
+import SettingInfo, { SettingLabel } from './SettingInfo';
 
 type TemplateId = keyof typeof accountEmailDefinitions;
 type RedirectKey = 'confirm' | 'reset' | 'register';
@@ -186,7 +187,7 @@ export default function EmailsPanel() {
 
       <form className={styles.form} onSubmit={submit}>
         <fieldset className={styles.fieldset}>
-          <legend>Who sends account emails</legend>
+          <legend>Who sends account emails <SettingInfo id="emails.sender" /></legend>
           <label className={styles.checkboxRow}>
             <input type="radio" name="sender" checked={!siteSends} onChange={() => update('sender', 'supabase')} />
             Supabase sends them (default). Their wording is edited in the Supabase dashboard; use “Copy for Supabase” below.
@@ -214,13 +215,13 @@ export default function EmailsPanel() {
           )}
           {siteSends && (
             <label>
-              “From” name
+              <SettingLabel id="emails.from-name">“From” name</SettingLabel>
               <input value={settings.from_name} placeholder="The name on the Email card" onChange={(event) => update('from_name', event.target.value)} />
               <span className={styles.help}>The sending address itself is set on the Email card in Settings → Integrations, because mail services only accept a verified sender.</span>
             </label>
           )}
           <label>
-            Site address used in email links
+            <SettingLabel id="emails.site-url">Site address used in email links</SettingLabel>
             <input value={status?.siteUrlFromEnv ? status.siteUrl : (settings.site_url || origin)} disabled={status?.siteUrlFromEnv}
               onChange={(event) => update('site_url', event.target.value)} placeholder={origin} />
             <span className={styles.help}>
@@ -232,7 +233,7 @@ export default function EmailsPanel() {
         </fieldset>
 
         <fieldset className={styles.fieldset}>
-          <legend>Where the links lead</legend>
+          <legend>Where the links lead <SettingInfo id="emails.redirects" /></legend>
           <RedirectChoice which="confirm" value={settings.redirects.confirm} onChange={(next) => setRedirect('confirm', next)} />
           <RedirectChoice which="reset" value={settings.redirects.reset} onChange={(next) => setRedirect('reset', next)} />
           <RedirectChoice which="register" value={settings.redirects.register} onChange={(next) => setRedirect('register', next)} />
@@ -247,12 +248,12 @@ export default function EmailsPanel() {
         <fieldset className={styles.fieldset}>
           <legend>What the forms say</legend>
           <label>
-            After registering
+            <SettingLabel id="emails.after-register">After registering</SettingLabel>
             <textarea rows={2} value={settings.register_notice} onChange={(event) => update('register_notice', event.target.value)} />
             <span className={styles.help}>{'{email}'} is replaced by the address that was typed.</span>
           </label>
           <label>
-            After asking for a password reset
+            <SettingLabel id="emails.after-reset">After asking for a password reset</SettingLabel>
             <textarea rows={2} value={settings.reset_notice} onChange={(event) => update('reset_notice', event.target.value)} />
             <span className={styles.help}>The same text whether or not the address has an account, so the form cannot be used to find out who is registered.</span>
           </label>
@@ -261,11 +262,11 @@ export default function EmailsPanel() {
         <fieldset className={styles.fieldset}>
           <legend>Look</legend>
           <label>
-            Header and button colour
+            <SettingLabel id="emails.color">Header and button colour</SettingLabel>
             <input type="color" value={settings.color} onChange={(event) => update('color', event.target.value)} />
           </label>
           <label>
-            Logo
+            <SettingLabel id="emails.logo">Logo</SettingLabel>
             <span className={styles.iconRow}>
               {settings.logo_url && <img className={styles.logoPreview} src={settings.logo_url} alt="" />}
               <input value={settings.logo_url} placeholder="https://example.com/logo.png" onChange={(event) => update('logo_url', event.target.value)} />
@@ -285,18 +286,18 @@ export default function EmailsPanel() {
             )}
           </label>
           <label>
-            Logo width (pixels)
+            <SettingLabel id="emails.logo-width">Logo width (pixels)</SettingLabel>
             <input type="number" min={40} max={400} value={settings.logo_width} onChange={(event) => update('logo_width', Number(event.target.value) || 160)} />
           </label>
           <label>
-            Footer text
+            <SettingLabel id="emails.footer">Footer text</SettingLabel>
             <input value={settings.footer} onChange={(event) => update('footer', event.target.value)} />
             <span className={styles.help}>Small print under every account email. {'{site_title}'} works here.</span>
           </label>
         </fieldset>
 
         <fieldset className={styles.fieldset}>
-          <legend>The emails</legend>
+          <legend>The emails <SettingInfo id="emails.templates" /></legend>
           {copied && <p className={styles.help} role="status">{copied}</p>}
           {(Object.keys(accountEmailDefinitions) as TemplateId[]).map((id) => {
             const definition = accountEmailDefinitions[id];
@@ -325,7 +326,7 @@ export default function EmailsPanel() {
             );
           })}
           <label>
-            New registration notice goes to
+            <SettingLabel id="emails.admin-notice">New registration notice goes to</SettingLabel>
             <input value={settings.admin_recipients} placeholder="The admin email under Settings → Site" onChange={(event) => update('admin_recipients', event.target.value)} />
             <span className={styles.help}>Comma-separated addresses. Only used while the site sends account emails.</span>
           </label>

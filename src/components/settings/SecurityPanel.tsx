@@ -10,6 +10,7 @@ import { isEndpointUnavailable } from '../../lib/pluginSchema';
 import { client } from '../../lib/db';
 import { formatBytes } from '../../lib/uploads';
 import styles from '../SiteSettings.module.css';
+import SettingInfo, { SettingLabel } from './SettingInfo';
 
 /**
  * Settings → Security, in four sections chosen from the admin sidebar. One component for all four
@@ -35,12 +36,12 @@ interface Person {
   role: string | null;
 }
 
-function NumberField({ label, value, unit, min, max, help, onChange }: {
-  label: string; value: number; unit: string; min: number; max: number; help?: ReactNode; onChange: (value: number) => void;
+function NumberField({ label, info, value, unit, min, max, help, onChange }: {
+  info?: string; label: string; value: number; unit: string; min: number; max: number; help?: ReactNode; onChange: (value: number) => void;
 }) {
   return (
     <label>
-      {label}
+      {info ? <SettingLabel id={info}>{label}</SettingLabel> : label}
       <span className={styles.unitRow}>
         <input type="number" min={min} max={max} step={1} value={value}
           onChange={(event) => onChange(Math.min(max, Math.max(min, Math.floor(Number(event.target.value) || 0))))} />
@@ -51,11 +52,11 @@ function NumberField({ label, value, unit, min, max, help, onChange }: {
   );
 }
 
-function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (value: boolean) => void; children: ReactNode }) {
+function Toggle({ checked, onChange, children, info }: { info?: string; checked: boolean; onChange: (value: boolean) => void; children: ReactNode }) {
   return (
     <label className={styles.checkboxRow}>
       <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-      {children}
+      {info ? <SettingLabel id={info}>{children}</SettingLabel> : children}
     </label>
   );
 }
@@ -274,13 +275,13 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
                 (Authentication → Sessions in its dashboard); this is the policy the site applies on top of it, and it
                 is enforced by an HttpOnly cookie no script on the page can read.
               </p>
-              <NumberField label="Ordinary session" value={form.session_max_age_hours} unit="hours" min={1} max={8760}
+              <NumberField info="security.session-hours" label="Ordinary session" value={form.session_max_age_hours} unit="hours" min={1} max={8760}
                 help="Applied when the visitor did not ask to be remembered."
                 onChange={(value) => field('session_max_age_hours', value)} />
-              <NumberField label="“Remember me” session" value={form.session_remember_me_days} unit="days" min={1} max={365}
+              <NumberField info="security.remember-days" label="“Remember me” session" value={form.session_remember_me_days} unit="days" min={1} max={365}
                 onChange={(value) => field('session_remember_me_days', value)} />
               <label>
-                Cookie SameSite policy
+                <SettingLabel id="security.samesite">Cookie SameSite policy</SettingLabel>
                 <select value={form.session_cookie_samesite}
                   onChange={(event) => field('session_cookie_samesite', event.target.value as SameSitePolicy)}>
                   {(Object.keys(sameSiteLabels) as SameSitePolicy[]).map((value) => (
@@ -292,7 +293,7 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
             </fieldset>
 
             <fieldset className={styles.fieldset}>
-              <legend>Sign someone out everywhere</legend>
+              <legend>Sign someone out everywhere <SettingInfo id="security.revoke" /></legend>
               <p className={styles.help}>
                 Deletes the account's refresh tokens, so every device it is signed in on is signed out at its next
                 refresh. An access token already issued keeps working until it expires — Supabase tokens are stateless
@@ -339,14 +340,14 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
           <>
             <fieldset className={styles.fieldset}>
               <legend>Honeypot</legend>
-              <Toggle checked={form.anti_bot_honeypot} onChange={(value) => field('anti_bot_honeypot', value)}>
+              <Toggle info="anti-bot.honeypot" checked={form.anti_bot_honeypot} onChange={(value) => field('anti_bot_honeypot', value)}>
                 Add an invisible field to public forms and refuse any submission that fills it in
               </Toggle>
               <p className={styles.help}>
                 Costs nothing, needs no third party, and catches the majority of form spam. A submission sent faster
                 than a person could type is refused too, but only a filled trap flags the address.
               </p>
-              <NumberField label="Keep a flagged address paused for" value={form.anti_bot_flag_minutes} unit="minutes"
+              <NumberField info="anti-bot.flag-minutes" label="Keep a flagged address paused for" value={form.anti_bot_flag_minutes} unit="minutes"
                 min={1} max={10080} onChange={(value) => field('anti_bot_flag_minutes', value)}
                 help="Flags are held in the server's memory and are cleared by a restart. Nothing about a visitor is written to the database." />
             </fieldset>
@@ -354,7 +355,7 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
             <fieldset className={styles.fieldset}>
               <legend>CAPTCHA</legend>
               <label>
-                Provider
+                <SettingLabel id="anti-bot.provider">Provider</SettingLabel>
                 <select value={form.anti_bot_provider}
                   onChange={(event) => field('anti_bot_provider', event.target.value as AntiBotProvider)}>
                   {(Object.keys(antiBotProviderLabels) as AntiBotProvider[]).map((value) => (
@@ -365,13 +366,13 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
               {form.anti_bot_provider !== 'none' && (
                 <>
                   <label>
-                    Site key
+                    <SettingLabel id="anti-bot.site-key">Site key</SettingLabel>
                     <input value={form.anti_bot_site_key} autoComplete="off" spellCheck={false}
                       onChange={(event) => field('anti_bot_site_key', event.target.value)} />
                     <span className={styles.help}>Public by design: it is rendered into the widget on every protected form.</span>
                   </label>
                   <label>
-                    Secret key
+                    <SettingLabel id="anti-bot.secret-key">Secret key</SettingLabel>
                     <input type="password" value={secretInput} autoComplete="off" spellCheck={false}
                       placeholder={secret?.anti_bot_secret_key ? 'Stored — type a new one to replace it' : 'Not set'}
                       onChange={(event) => setSecretInput(event.target.value)} />
@@ -387,7 +388,7 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
             </fieldset>
 
             <fieldset className={styles.fieldset}>
-              <legend>Which forms are checked</legend>
+              <legend>Which forms are checked <SettingInfo id="anti-bot.forms" /></legend>
               <p className={styles.help}>
                 Sign-in, registration and comments talk to Supabase directly, so the check there runs in the browser
                 before the request: it stops bots that drive a real page, and Supabase's own auth rate limits and the
@@ -408,7 +409,7 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
           <>
             <fieldset className={styles.fieldset}>
               <legend>Rate limiting</legend>
-              <Toggle checked={form.rate_limit_enabled} onChange={(value) => field('rate_limit_enabled', value)}>
+              <Toggle info="performance.rate-limit" checked={form.rate_limit_enabled} onChange={(value) => field('rate_limit_enabled', value)}>
                 Enforce these limits on every <code>/api</code> request
               </Toggle>
               <p className={styles.help}>
@@ -418,21 +419,21 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
                 {' '}While this switch is off nothing is counted at all: the numbers below are kept, so switching it back
                 on restores them exactly, and nothing that happened in the meantime counts against anyone.
               </p>
-              <NumberField label="Window" value={form.rate_limit_window_minutes} unit="minutes" min={1} max={1440}
+              <NumberField info="performance.rate-window" label="Window" value={form.rate_limit_window_minutes} unit="minutes" min={1} max={1440}
                 onChange={(value) => field('rate_limit_window_minutes', value)}
                 help={form.rate_limit_enabled
                   ? undefined
                   : 'Saved but not enforced while the switch above is off.'} />
-              <NumberField label="Maximum attempts on authentication and admin endpoints" value={form.rate_limit_auth_max}
+              <NumberField info="performance.rate-auth-max" label="Maximum attempts on authentication and admin endpoints" value={form.rate_limit_auth_max}
                 unit="requests per window" min={0} max={100000} onChange={(value) => field('rate_limit_auth_max', value)}
                 help="Sign-in verification, CAPTCHA checks, plugin installs, uploads authorisation, the site reset." />
-              <NumberField label="Maximum requests on everything else under /api" value={form.rate_limit_api_max}
+              <NumberField info="performance.rate-api-max" label="Maximum requests on everything else under /api" value={form.rate_limit_api_max}
                 unit="requests per window" min={0} max={1000000} onChange={(value) => field('rate_limit_api_max', value)}
                 help="Loading an admin screen makes several of these, so this ceiling should stay well above the first one." />
             </fieldset>
 
             <fieldset className={styles.fieldset}>
-              <legend>Live counters</legend>
+              <legend>Live counters <SettingInfo id="performance.counters" /></legend>
               <p className={styles.help}>
                 What the limiter is holding right now, in the memory of the process that answered this request. Each
                 counter expires by itself at the end of its window; the two buttons below are for when waiting is not an
@@ -495,7 +496,7 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
 
             <fieldset className={styles.fieldset}>
               <legend>Page cache</legend>
-              <Toggle checked={form.cache_enabled} onChange={(value) => field('cache_enabled', value)}>
+              <Toggle info="performance.cache-enabled" checked={form.cache_enabled} onChange={(value) => field('cache_enabled', value)}>
                 Cache rendered pages in the server's memory
               </Toggle>
               <p className={styles.help}>
@@ -503,17 +504,17 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
                 request with a query string. The admin purges it after every content and settings save; the lifetime
                 below is the backstop.
               </p>
-              <NumberField label="Fresh for" value={form.cache_ttl_seconds} unit="seconds" min={1} max={2592000}
+              <NumberField info="performance.cache-ttl" label="Fresh for" value={form.cache_ttl_seconds} unit="seconds" min={1} max={2592000}
                 onChange={(value) => field('cache_ttl_seconds', value)} />
-              <NumberField label="Then serve stale while re-rendering, for" value={form.cache_stale_while_revalidate_seconds}
+              <NumberField info="performance.cache-swr" label="Then serve stale while re-rendering, for" value={form.cache_stale_while_revalidate_seconds}
                 unit="seconds" min={0} max={31536000}
                 help="A page past its lifetime is still served immediately while the next render replaces it, so a purge never makes anyone wait."
                 onChange={(value) => field('cache_stale_while_revalidate_seconds', value)} />
-              <NumberField label="Fingerprinted assets may be cached by browsers for" value={form.cache_static_max_age_seconds}
+              <NumberField info="performance.cache-static" label="Fingerprinted assets may be cached by browsers for" value={form.cache_static_max_age_seconds}
                 unit="seconds" min={0} max={34560000}
                 help="Only files under /assets/ whose name carries a content hash. Everything else gets five minutes and a revalidation."
                 onChange={(value) => field('cache_static_max_age_seconds', value)} />
-              <Toggle checked={form.cache_auto_purge_on_save} onChange={(value) => field('cache_auto_purge_on_save', value)}>
+              <Toggle info="performance.cache-auto-purge" checked={form.cache_auto_purge_on_save} onChange={(value) => field('cache_auto_purge_on_save', value)}>
                 Purge automatically when a page, post or setting is saved
               </Toggle>
               <p className={styles.help}>
@@ -528,12 +529,13 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
                   })}>
                   {busy === 'purge' ? 'Purging…' : 'Purge the whole page cache'}
                 </button>
+                <SettingInfo id="performance.cache-purge" />
               </div>
             </fieldset>
 
             <fieldset className={styles.fieldset}>
               <legend>Response compression</legend>
-              <Toggle checked={form.cache_enable_compression} onChange={(value) => field('cache_enable_compression', value)}>
+              <Toggle info="performance.compression" checked={form.cache_enable_compression} onChange={(value) => field('cache_enable_compression', value)}>
                 Compress HTML, JSON and JavaScript/CSS responses with Brotli or gzip
               </Toggle>
               <p className={styles.help}>
@@ -551,7 +553,7 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
           <>
             <fieldset className={styles.fieldset}>
               <legend>Sitemap</legend>
-              <Toggle checked={form.sitemap_enabled} onChange={(value) => field('sitemap_enabled', value)}>
+              <Toggle info="indexing.sitemap" checked={form.sitemap_enabled} onChange={(value) => field('sitemap_enabled', value)}>
                 Serve <code>/sitemap.xml</code>
               </Toggle>
               <p className={styles.help}>
@@ -572,7 +574,7 @@ export default function SecurityPanel({ tab }: { tab: SecurityTab }) {
             <fieldset className={styles.fieldset}>
               <legend>robots.txt</legend>
               <label>
-                Contents
+                <SettingLabel id="indexing.robots">Contents</SettingLabel>
                 <textarea rows={12} value={form.robots_txt_content} spellCheck={false}
                   placeholder={'Leave empty to serve the generated default:\n\nUser-agent: *\nDisallow: /admin\nDisallow: /builder/\nDisallow: /api/\nAllow: /\n\nSitemap: https://your-site/sitemap.xml'}
                   onChange={(event) => field('robots_txt_content', event.target.value)} />

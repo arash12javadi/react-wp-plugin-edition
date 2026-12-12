@@ -34,6 +34,7 @@ import {
   isGithubConnected,
 } from '../../lib/githubConnection';
 import styles from './IntegrationsHub.module.css';
+import SettingInfo, { SettingLabel } from './SettingInfo';
 
 export { styles as hubStyles };
 
@@ -96,8 +97,10 @@ export function Pill({ tone = 'quiet', children }: { tone?: 'on' | 'off' | 'quie
 }
 
 /** A card: heading, one-line description, a state pill, and whatever the card renders below. */
-function Card({ id, title, meta, pill, children }: {
+function Card({ id, title, meta, pill, info, children }: {
   id: string;
+  /** Catalogue id of the ⓘ beside the title. */
+  info?: string;
   title: ReactNode;
   meta: string;
   pill: ReactNode;
@@ -107,7 +110,7 @@ function Card({ id, title, meta, pill, children }: {
     <section className={styles.card} aria-labelledby={id}>
       <div className={styles.cardHead}>
         <div>
-          <h3 className={styles.cardTitle} id={id}>{title}</h3>
+          <h3 className={styles.cardTitle} id={id}>{title}{info && <SettingInfo id={info} />}</h3>
           <p className={styles.cardMeta}>{meta}</p>
         </div>
         {pill}
@@ -118,15 +121,17 @@ function Card({ id, title, meta, pill, children }: {
 }
 
 /** One labelled field, with the small print that says where the value comes from. */
-export function Field({ label, help, className, children }: {
+export function Field({ label, info, help, className, children }: {
   label: string;
+  /** Catalogue id (src/lib/settingsInfo): adds the ⓘ beside the label. */
+  info?: string;
   help?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
   return (
     <label className={className ? `${styles.field} ${className}` : styles.field}>
-      <span>{label}</span>
+      <span>{info ? <SettingLabel id={info}>{label}</SettingLabel> : label}</span>
       {children}
       {help ? <span className={styles.fieldHelp}>{help}</span> : null}
     </label>
@@ -258,7 +263,7 @@ function AiCard({ onChanged }: { onChanged: () => void }) {
       {loading ? <p className={styles.targetNote} role="status">Reading the saved settings…</p> : (
         <>
           <div className={styles.fields}>
-            <Field label="Provider">
+            <Field label="Provider" info="integrations.ai-provider">
               <select
                 value={config.provider}
                 onChange={(event) => setConfig({
@@ -277,6 +282,7 @@ function AiCard({ onChanged }: { onChanged: () => void }) {
               <Field
                 className={styles.wide}
                 label="Base URL"
+                info="integrations.ai-base-url"
                 help="The API root, up to but not including /chat/completions. Any OpenAI-compatible service works — Groq, Mistral, DeepSeek, OpenRouter, Together, xAI, Perplexity, Ollama, LM Studio, a LiteLLM gateway, or Azure OpenAI's v1 endpoint."
               >
                 <input
@@ -297,6 +303,7 @@ function AiCard({ onChanged }: { onChanged: () => void }) {
             ) : null}
             <Field
               label="Model"
+              info="integrations.ai-model"
               help={compatible
                 ? 'The model name the service documents. There is no default for a custom provider.'
                 : 'Leave empty for the provider\'s own default.'}
@@ -316,6 +323,7 @@ function AiCard({ onChanged }: { onChanged: () => void }) {
             </Field>
             <Field
               label="API Key"
+              info="integrations.ai-key"
               help={apiKey.clearing ? 'Saving now will remove the stored key.' : aiKeyHelp(config.provider)}
             >
               <input
@@ -544,7 +552,7 @@ function MediaCard({ status, onChanged }: { status: IntegrationStatus | null; on
       {loading ? <p className={styles.targetNote} role="status">Reading the saved settings…</p> : (
         <>
           <div className={styles.fields}>
-            <Field label="Active provider" help="Which service new uploads are sent to: the Media Library follows this.">
+            <Field label="Active provider" info="integrations.media-provider" help="Which service new uploads are sent to: the Media Library follows this.">
               <select
                 value={active}
                 onChange={(event) => setConfig({ ...config, provider: event.target.value as MediaStorageProvider })}
@@ -569,7 +577,7 @@ function MediaCard({ status, onChanged }: { status: IntegrationStatus | null; on
 
           {active === 'cloudinary' ? (
             <div className={styles.fields}>
-              <Field label="Cloud Name" help="Cloudinary dashboard → Product Environment Credentials.">
+              <Field label="Cloud Name" info="integrations.cloudinary" help="Cloudinary dashboard → Product Environment Credentials.">
                 <input
                   type="text"
                   value={config.cloudinary.cloud_name}
@@ -615,7 +623,7 @@ function MediaCard({ status, onChanged }: { status: IntegrationStatus | null; on
 
           {active === 'imagekit' ? (
             <div className={styles.fields}>
-              <Field label="URL Endpoint" help="ImageKit → Developer options, e.g. https://ik.imagekit.io/your_id">
+              <Field label="URL Endpoint" info="integrations.imagekit" help="ImageKit → Developer options, e.g. https://ik.imagekit.io/your_id">
                 <input
                   type="text"
                   value={config.imagekit.url_endpoint}
@@ -655,7 +663,7 @@ function MediaCard({ status, onChanged }: { status: IntegrationStatus | null; on
 
           {active === 's3' ? (
             <div className={styles.fields}>
-              <Field label="Bucket Name">
+              <Field label="Bucket Name" info="integrations.s3">
                 <input
                   type="text"
                   value={config.s3.bucket}
@@ -826,7 +834,7 @@ export function EmailConfigForm({ rowKey, testUrl, onChanged, saveLabel = 'Save 
       {loading ? <p className={styles.targetNote} role="status">Reading the saved settings…</p> : (
         <>
           <div className={styles.fields}>
-            <Field label="Service provider">
+            <Field label="Service provider" info="integrations.email-provider">
               <select
                 value={config.provider}
                 onChange={(event) => setConfig({ ...config, provider: event.target.value as EmailProvider })}
@@ -841,7 +849,7 @@ export function EmailConfigForm({ rowKey, testUrl, onChanged, saveLabel = 'Save 
 
           {usesSmtp ? (
             <div className={styles.fields}>
-              <Field label="SMTP Host" help="e.g. smtp.example.com">
+              <Field label="SMTP Host" info="integrations.smtp" help="e.g. smtp.example.com">
                 <input
                   type="text"
                   value={config.smtp.host}
@@ -917,7 +925,7 @@ export function EmailConfigForm({ rowKey, testUrl, onChanged, saveLabel = 'Save 
           )}
 
           <div className={styles.fields}>
-            <Field label="From Email" help="An address or domain the provider has verified, or the message is refused.">
+            <Field label="From Email" info="integrations.email-from" help="An address or domain the provider has verified, or the message is refused.">
               <input
                 type="email"
                 value={config.from_email}
@@ -971,7 +979,7 @@ export function EmailConfigForm({ rowKey, testUrl, onChanged, saveLabel = 'Save 
           </div>
 
           <div className={styles.fields}>
-            <Field label="Send a test email to" help="Uses the saved configuration, so save your changes first.">
+            <Field label="Send a test email to" info="integrations.email-test" help="Uses the saved configuration, so save your changes first.">
               <input
                 type="email"
                 value={recipient}
@@ -1044,6 +1052,7 @@ function PluginCard({ card }: { card: RwpIntegrationCard }) {
     <Card
       id={`integration-${card.id}`}
       title={<>{card.icon ? `${card.icon} ` : ''}{card.title}</>}
+      info={card.id === 'github' ? 'integrations.github' : card.id === 'github-vercel' ? 'integrations.deployment' : undefined}
       meta={card.description}
       pill={card.describe
         ? <Pill tone={state.configured ? 'on' : 'off'}>{state.label || (state.configured ? 'Configured' : 'Not configured')}</Pill>
